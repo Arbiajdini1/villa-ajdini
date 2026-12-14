@@ -3,6 +3,8 @@
 // One level for the villa, garden terrace, grill pavilion and pool;
 // past the pool the land falls away through an olive grove.
 
+import { makeGarden } from './garden.js';
+
 export const PLOT = { x0: -14, x1: 86, z0: -25, z1: 35 };
 export const TOP = 19, LOW = 36, DROP = 0;
 const POOL = { x0: 24, x1: 29, z0: -1, z1: 11 };        // 5 × 12 m, on the villa's axis
@@ -19,7 +21,8 @@ export function heightAt(x, z) {
 
 export function landscape({ put, box, flat, worldUV, colliders, THREE, R4 }) {
   const S = 'site';
-  const B = (mat, x0, y0, z0, x1, y1, z1, walk = false) => put(S, mat, box(x0, y0, z0, x1, y1, z1), walk);
+  const garden = makeGarden(THREE, put, heightAt);
+  const B =(mat, x0, y0, z0, x1, y1, z1, walk = false) => put(S, mat, box(x0, y0, z0, x1, y1, z1), walk);
   const solid = (mat, x0, y0, z0, x1, y1, z1, walk = false) => { B(mat, x0, y0, z0, x1, y1, z1, walk); colliders.push({ x0, x1, z0, z1, y0, y1 }); };
   const cyl = (mat, x, y0, z, r0, r1, y1, seg = 12) => {
     const g = new THREE.CylinderGeometry(r1, r0, y1 - y0, seg); g.translate(x, (y0 + y1) / 2, z); put(S, mat, worldUV(g));
@@ -83,23 +86,20 @@ export function landscape({ put, box, flat, worldUV, colliders, THREE, R4 }) {
   // a paved path through the planters, straight from the terrace onto the pool deck (same level)
   put(S, 'paving', flat(R4(TOP - .3, STAIR.z0, DECK.x0, STAIR.z1), .004), true);
 
-  // lavender planters along the terrace edge, with small round-headed trees
+  // lavender planters along the terrace edge, with small olive trees
   const planter = (x0, z0, x1, z1) => {
     solid('stone', x0, 0, z0, x1, .5, z1);
     B('soil', x0 + .06, .5, z0 + .06, x1 - .06, .52, z1 - .06);
-    // lavender clumps: green mounds with purple flower heads
     const n = Math.floor((z1 - z0) / .42);
     for (let i = 0; i < n; i++) for (const [r, o] of [[.3, 0], [.7, .5]]) {
       const x = x0 + (x1 - x0) * r, z = z0 + (z1 - z0) * Math.min(1, (i + .3 + o * .5) / n);
-      ball('olive', x, .58, z, .16, .6, 7);
-      for (const [dx, dz] of [[-.06, 0], [.06, .04], [0, -.06]]) ball('lavender', x + dx, .78, z + dz, .05, 2.6, 5);
+      garden.lavender(x, .52, z);
     }
   };
   planter(TOP - 1.0, -12.2, TOP - .3, STAIR.z0 - .2);
   planter(TOP - 1.0, STAIR.z1 + .2, TOP - .3, 14);
   for (const z of [-9.5, -4.5, .5, 10, 12.8]) {
-    cyl('bark', TOP - .65, .5, z, .06, .05, 2.3, 6);
-    ball('leaf', TOP - .65, 2.75, z, .7, .95, 10);
+    garden.olive(TOP - .65, z, .55, .5);
   }
 
   // ---------------- pool ----------------
@@ -190,8 +190,7 @@ export function landscape({ put, box, flat, worldUV, colliders, THREE, R4 }) {
   // ---------------- trees ----------------
   const cypress = (x, z, h) => {
     const y = heightAt(x, z);
-    const c = new THREE.ConeGeometry(.7, h, 10); c.translate(x, y + .9 + h / 2, z); put(S, 'leaf', worldUV(c));
-    cyl('bark', x, y, z, .15, .12, y + 1.1, 6);
+    garden.cypress(x, z, h);
     colliders.push({ x0: x - .4, x1: x + .4, z0: z - .4, z1: z + .4, y0: y, y1: y + 8 });
   };
   // cypress avenue up the drive, a screen behind the villa and along the east boundary
@@ -200,16 +199,23 @@ export function landscape({ put, box, flat, worldUV, colliders, THREE, R4 }) {
 
   const olive = (x, z, s) => {
     const y = heightAt(x, z);
-    cyl('bark', x, y, z, .24 * s, .15 * s, y + 1.3 * s, 7);
-    cyl('bark', x + .1 * s, y + 1.1 * s, z, .13 * s, .08 * s, y + 2.0 * s, 6);
-    for (const [dx, dy, dz, r] of [[0, 2.3, 0, 1.25], [.9, 2.0, .3, .9], [-.8, 2.1, -.4, .95], [.2, 2.9, -.5, .8], [-.3, 1.9, .9, .8]])
-      ball('olive', x + dx * s, y + dy * s, z + dz * s, r * s, .78, 8);
+    garden.olive(x, z, s);
     colliders.push({ x0: x - .3, x1: x + .3, z0: z - .3, z1: z + .3, y0: y, y1: y + 3 });
   };
   // a suggestion of an olive grove on the slope, not every tree on the land
   for (let i = 0; i < 4; i++) for (let j = 0; j < 5; j++)
     olive(42 + i * 9 + Math.sin(j * 1.7 + i) * 1.5, -18 + j * 10.5 + Math.cos(i * 2.1 + j) * 1.5, .9 + .3 * ((i * 7 + j * 3) % 5) / 4);
   olive(34.2, -9, 1); olive(34.4, 19, 1.1); olive(25, -16, 1.15); olive(25, 26, 1.05);
+
+  // ---------------- lawn ----------------
+  const inR = (x, z, x0, z0, x1, z1, m = .15) => x > x0 - m && x < x1 + m && z > z0 - m && z < z1 + m;
+  const paved = (x, z) =>
+    inR(x, z, -1.8, -1.8, 12.4, 13.2) || inR(x, z, 12.4, -12.2, TOP, 14) || inR(x, z, 10.2, -12.2, 12.4, -1.8) ||
+    inR(x, z, 2.6, 13.2, 6.2, PLOT.z1 + 2) || inR(x, z, TOP - .3, STAIR.z0, DECK.x0, STAIR.z1) ||
+    inR(x, z, DECK.x0, DECK.z0, DECK.x1, DECK.z1, .1) || !inR(x, z, PLOT.x0, PLOT.z0, PLOT.x1, PLOT.z1, -.4);
+  garden.lawn(-13.5, -24.5, 22, 34.5, 2.6, paved);   // around the house
+  garden.lawn(22, -24.5, 86, 34.5, .5, paved);       // the grove, thinner
+  garden.done();
 
   // ---------------- boundary wall and gate ----------------
   const seg = (x0, z0, x1, z1) => {

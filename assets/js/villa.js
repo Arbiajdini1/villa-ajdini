@@ -199,7 +199,17 @@ function makeMaterials(SK) {
     return m;
   };
   const std = o => patch(new THREE.MeshStandardMaterial({ roughness: .9, metalness: 0, ...o }));
+  // cut-out leaf photos (ambientCG, CC0): colour + mask, lit from both sides
+  const leafTex = (n, srgb) => { const t = TL.load(`assets/tex/garden/${n}.jpg`); t.anisotropy = 4; if (srgb) t.colorSpace = THREE.SRGBColorSpace; return t; };
+  const leafy = (n, o) => std({ map: leafTex(n, true), alphaMap: leafTex(n + '_a'), alphaTest: .45, side: THREE.DoubleSide, roughness: .75, ...o });
   return {
+    cyLeaf: leafy('cypress', { color: '#7f9468' }),
+    cyCore: std({ color: '#26331d', roughness: 1 }),
+    olLeaf: leafy('olive', { color: '#b8c4a6' }),
+    blade: leafy('grassblade', { color: '#c6d79c', alphaTest: .5 }),
+    lavLeaf: leafy('grassblade', { color: '#a8b8a0' }),
+    lavFlower: leafy('grassblade', { color: '#8f6ad8', map: null, emissive: '#2c1a52', alphaTest: .3 }),
+    barkT: std({ map: photo('garden/bark', 1, true), normalMap: photo('garden/bark_n', 1), normalScale: new THREE.Vector2(1.2, 1.2), roughness: .95, color: '#b4aa9c' }),
     // smooth lime stucco: colour only, with the photo's fine bumps and roughness
     plaster: patch(new THREE.MeshStandardMaterial({ ...pbr('white_plaster_02', 2.5, { normal: .35 }), map: null, aoMap: null, color: '#f3ede2' }), true),
     trim: std({ color: '#f1e6d2', roughness: .8 }),
@@ -500,13 +510,14 @@ export function buildVilla() {
     // 'ink': furniture that only exists as outlines in the plan drawing (the real model stands in its place)
     if (mat === 'ink') { groups[grp].add(new THREE.LineSegments(new THREE.EdgesGeometry(geo, 30), EDGE)); continue; }
     const mesh = new THREE.Mesh(geo, M[mat]);
-    mesh.castShadow = !['glass', 'grass', 'paving', 'cap', 'water', 'deck'].includes(mat);
+    mesh.castShadow = !['glass', 'grass', 'paving', 'cap', 'water', 'deck', 'blade', 'lavFlower'].includes(mat);
     if (mat === 'water') mesh.renderOrder = 1;
+    if (['cyLeaf', 'olLeaf', 'blade', 'lavLeaf', 'lavFlower'].includes(mat)) mesh.userData.noAO = true;
     mesh.receiveShadow = mat !== 'cap';
     if (mat === 'glass') mesh.renderOrder = 2;
     groups[grp].add(mesh);
     if (w) walk.push(mesh);
-    if (!['glass', 'grass', 'paving', 'cap', 'leaf', 'bark', 'iron', 'shutter', 'rcap', 'fan', 'plant', 'pot', 'soil', 'shade', 'chrome', 'brass', 'ceramic', 'rug', 'rug2', 'linen', 'duvet', 'throw', 'black', 'mirror', 'deck', 'tile', 'water', 'lavender', 'olive', 'canvas'].includes(mat)) {
+    if (!['glass', 'grass', 'paving', 'cap', 'leaf', 'bark', 'iron', 'shutter', 'rcap', 'fan', 'plant', 'pot', 'soil', 'shade', 'chrome', 'brass', 'ceramic', 'rug', 'rug2', 'linen', 'duvet', 'throw', 'black', 'mirror', 'deck', 'tile', 'water', 'lavender', 'olive', 'canvas', 'cyLeaf', 'cyCore', 'olLeaf', 'blade', 'lavLeaf', 'lavFlower', 'barkT'].includes(mat)) {
       groups[grp].add(new THREE.LineSegments(new THREE.EdgesGeometry(geo, 30), EDGE));
     }
   }
@@ -638,6 +649,9 @@ export function makeStage(canvas, { alpha = false } = {}) {
     gtao = new GTAOPass(scene, camera, 2, 2);
     gtao.updateGtaoMaterial({ radius: .45, distanceExponent: 1.2, thickness: 1.2, scale: 1.1, samples: 16, distanceFallOff: 1 });
     gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 12 });
+    // leaf cards are cut-outs: keep their full rectangles out of the occlusion pass
+    const hide = gtao.overrideVisibility.bind(gtao);
+    gtao.overrideVisibility = () => { hide(); scene.traverse(o => { if (o.userData.noAO) o.visible = false; }); };
     composer.addPass(gtao);
     composer.addPass(new OutputPass());
   }
