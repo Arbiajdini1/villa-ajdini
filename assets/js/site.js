@@ -3,7 +3,7 @@
 // One level for the villa, garden terrace, grill pavilion and pool;
 // past the pool the land falls away through an olive grove.
 
-import { makeGarden } from './garden.js?v=5';
+import { makeGarden } from './garden.js?v=6';
 
 export const PLOT = { x0: -14, x1: 86, z0: -25, z1: 35 };
 export const TOP = 19, LOW = 36, DROP = 0;
@@ -58,14 +58,15 @@ export function landscape({ put, box, flat, worldUV, colliders, THREE, R4 }) {
   };
 
   // ---------------- ground ----------------
-  put(S, 'grass', flat(R4(-120, -120, TOP, 130), -.002), true);
+  // the plot and a margin round it; the countryside beyond is country.js (its NEAR_BOX matches these edges)
+  put(S, 'grass', flat(R4(-45, -55, TOP, 65), -.002), true);
   {
     const xs = [], zs = [];
     for (let x = TOP; x < 90; x += 1) xs.push(x);
-    for (let x = 90; x <= 200; x += 4) xs.push(x);
-    for (let z = -120; z < -50; z += 4) zs.push(z);
+    for (let x = 90; x <= 110; x += 4) xs.push(x);
+    zs.push(-55);
     for (let z = -50; z < 60; z += 1) zs.push(z);
-    for (let z = 60; z <= 130; z += 4) zs.push(z);
+    zs.push(60, 65);
     const pos = [], p = (x, z) => [x, heightAt(x, z) - .002, z];
     for (let i = 0; i < xs.length - 1; i++) for (let j = 0; j < zs.length - 1; j++) {
       const a = xs[i], b = xs[i + 1], c = zs[j], d = zs[j + 1];

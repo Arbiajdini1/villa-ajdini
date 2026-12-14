@@ -9,8 +9,9 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { furnish } from './furniture.js?v=5';
-import { landscape } from './site.js?v=5';
+import { furnish } from './furniture.js?v=6';
+import { landscape } from './site.js?v=6';
+import { makeCountry } from './country.js?v=6';
 
 export const LV = {
   g: { floor: 0.44, ceil: 3.44 },
@@ -185,7 +186,9 @@ function makeMaterials(SK) {
     m.onBeforeCompile = s => {
       s.uniforms.uSketch = SK;
       let fs = 'uniform float uSketch;\n' + s.fragmentShader.replace('#include <dithering_fragment>',
-        `#include <dithering_fragment>\n gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(${PAPER.join(',')}), uSketch);`);
+        `#include <dithering_fragment>\n gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(${PAPER.join(',')}), uSketch);` +
+        // alpha 1 marks "tone-map me" for the output pass (the sky dome writes 0); see makeStage
+        (m.transparent ? '' : '\n gl_FragColor.a = 1.0;'));
       if (ochre) {
         s.vertexShader = 'varying vec3 vWP;\n' + s.vertexShader.replace('#include <begin_vertex>',
           '#include <begin_vertex>\n vWP = (modelMatrix * vec4(transformed, 1.0)).xyz;');
@@ -532,6 +535,9 @@ export function buildVilla() {
     }
   }
 
+  // the countryside out to the horizon (country.js)
+  groups.site.add(makeCountry({ THREE, M }));
+
   // real furniture models, loaded in the background and placed where the plans put them
   const upstairs = [], downstairs = [];
   {
@@ -612,7 +618,7 @@ export function buildVilla() {
         void main(){
           vec3 d = normalize(vD);
           vec2 uv = vec2(atan(d.z, d.x) * 0.1591549 + 0.5, max(asin(clamp(d.y, -1.0, 1.0)) * 0.3183099 + 0.5, 0.503));
-          gl_FragColor = vec4(mix(texture2D(map, uv).rgb, vec3(${PAPER.join(',')}), uSketch), 1.0);
+          gl_FragColor = vec4(mix(texture2D(map, uv).rgb, vec3(${PAPER.join(',')}), uSketch), 0.0);
         }`,
       side: THREE.BackSide, depthWrite: false, fog: false, toneMapped: false,
     }));
@@ -625,6 +631,21 @@ export function buildVilla() {
   const setSketch = v => { SK.value = v; EDGE.opacity = .95 * v; EDGE.visible = v > .01; };
   setSketch(0);
   return { root, groups, colliders, walk, setSketch, updateDoors, center: new THREE.Vector3(5.24, 3.5, 5.49) };
+}
+
+// three.js's AgX tone curve (tonemapping_pars_fragment, r170), linear sRGB in and out
+const mul3 = (m, v) => [0, 1, 2].map(r => m[0][r] * v[0] + m[1][r] * v[1] + m[2][r] * v[2]); // m: columns
+function agx(c, exposure) {
+  const S2R = [[.6274, .0691, .0164], [.3293, .9195, .0880], [.0433, .0113, .8956]];
+  const R2S = [[1.6605, -.1246, -.0182], [-.5876, 1.1329, -.1006], [-.0728, -.0083, 1.1187]];
+  const IN = [[.856627153315983, .137318972929847, .11189821299995], [.0951212405381588, .761241990602591, .0767994186031903], [.0482516061458583, .101439036467562, .811302368396859]];
+  const OUT = [[1.1271005818144368, -.1413297634984383, -.14132976349843826], [-.11060664309660323, 1.157823702216272, -.11060664309660294], [-.016493938717834573, -.016493938717834257, 1.2519364065950405]];
+  const lo = -12.47393, hi = 4.026069;
+  let v = mul3(IN, mul3(S2R, c.map(x => x * exposure)));
+  v = v.map(x => Math.min(1, Math.max(0, (Math.log2(Math.max(x, 1e-10)) - lo) / (hi - lo))));
+  v = v.map(x => { const x2 = x * x, x4 = x2 * x2; return 15.5 * x4 * x2 - 40.14 * x4 * x + 31.96 * x4 - 6.868 * x2 * x + .4298 * x2 + .1191 * x - .00232; });
+  v = mul3(OUT, v).map(x => Math.pow(Math.max(0, x), 2.2));
+  return mul3(R2S, v).map(x => Math.min(1, Math.max(0, x)));
 }
 
 // ---------- shared scene setup ----------
@@ -671,10 +692,36 @@ export function makeStage(canvas, { alpha = false } = {}) {
   sun.castShadow = true;
   sun.shadow.mapSize.setScalar(small ? 2048 : 3072);
   Object.assign(sun.shadow.camera, { left: -24, right: 24, top: 24, bottom: -24, near: 1, far: 80 });
-  scene.fog = new THREE.Fog('#dfe5e6', 110, 290);
+  // haze over the distance (aerial perspective), in the colour of the sky photo at the horizon,
+  // so the far hills and the sea melt into the sky
+  scene.fog = new THREE.FogExp2('#c9d3d8', .00026);
+  // the plain renderer mixes fog in after tone mapping, the composer before it: each needs its own
+  // fog colour to land on the same sky colour (fogLinear is found by inverting three's AgX curve)
+  const fogScreen = new THREE.Color(), fogLinear = new THREE.Color();
+  {
+    const img = new Image();
+    img.onload = () => {
+      const c = document.createElement('canvas'); c.width = 256; c.height = 1;
+      const g = c.getContext('2d', { willReadFrequently: true });
+      g.drawImage(img, 0, Math.round(img.height * .494), img.width, 2, 0, 0, 256, 1);
+      const d = g.getImageData(0, 0, 256, 1).data; let r = 0, gg = 0, b = 0;
+      for (let i = 0; i < d.length; i += 4) { r += d[i]; gg += d[i + 1]; b += d[i + 2]; }
+      // the sky dome writes the photo's values straight out, so the fog takes them unconverted
+      const target = [r / 256 / 255, gg / 256 / 255, b / 256 / 255];
+      fogScreen.setRGB(...target, THREE.LinearSRGBColorSpace);
+      // fixed-point search for the linear colour that AgX + sRGB turn into the target
+      const want = target.map(v => v <= .04045 ? v / 12.92 : Math.pow((v + .055) / 1.055, 2.4));
+      let x = want.slice();
+      for (let k = 0; k < 60; k++) { const y = agx(x, renderer.toneMappingExposure); x = x.map((v, i) => v * Math.pow(want[i] / Math.max(1e-5, y[i]), .7)); }
+      fogLinear.setRGB(...x, THREE.LinearSRGBColorSpace);
+      scene.fog.color.copy(fogScreen);
+      FX.redraw = true;
+    };
+    img.src = 'assets/tex/sky.jpg';
+  }
   sun.shadow.bias = -.0004; sun.shadow.normalBias = .02;
   scene.add(sun, sun.target);
-  const camera = new THREE.PerspectiveCamera(55, 1, .05, 300);
+  const camera = new THREE.PerspectiveCamera(55, 1, .05, 16000);
   // ambient occlusion (soft contact shadows in corners and under furniture) on computers only
   let composer = null, gtao = null, aoAmount = 1;
   if (!small) {
@@ -691,7 +738,13 @@ export function makeStage(canvas, { alpha = false } = {}) {
     const hide = gtao.overrideVisibility.bind(gtao);
     gtao.overrideVisibility = () => { hide(); scene.traverse(o => { if (o.userData.noAO) o.visible = false; }); };
     composer.addPass(gtao);
-    composer.addPass(new OutputPass());
+    // tone mapping for everything except the sky photo, which the dome marks with alpha 0
+    // (the plain renderer never tone-maps the dome either, so both paths show the same sky)
+    const out = new OutputPass();
+    out.material.fragmentShader = out.material.fragmentShader
+      .replace('gl_FragColor = texture2D( tDiffuse, vUv );', 'vec4 src = texture2D( tDiffuse, vUv ); gl_FragColor = src;')
+      .replace(/}\s*$/, ' gl_FragColor = vec4(mix(src.rgb, gl_FragColor.rgb, clamp(src.a, 0., 1.)), 1.0);\n}');
+    composer.addPass(out);
   }
   // pixel budget: big windows and scaled screens (125%, 150%) get a lower pixel ratio,
   // so the frame costs about the same as a full-HD window at 85%
@@ -724,8 +777,11 @@ export function makeStage(canvas, { alpha = false } = {}) {
     for (let i = 0; i < 16; i++) { if (Math.abs(m[i] - lastCam[i]) > 1e-4) moving = true; lastCam[i] = m[i]; }
     aoFade = moving ? 0 : Math.min(1, aoFade + .07);
     const ao = aoAmount * aoFade * aoFade;
-    if (gtao) gtao.blendIntensity = ao;
-    return composer && ao > .01 ? composer.render() : renderer.render(scene, camera);
+    // moving frames and the paper drawing go straight to the screen; still frames add the occlusion
+    if (!composer || ao <= .01) { scene.fog.color.copy(fogScreen); return renderer.render(scene, camera); }
+    scene.fog.color.copy(fogLinear);
+    gtao.blendIntensity = ao;
+    return composer.render();
   };
   return { renderer, scene, camera, fit, render, setAO };
 }
