@@ -9,8 +9,8 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { furnish } from './furniture.js';
-import { landscape } from './site.js';
+import { furnish } from './furniture.js?v=5';
+import { landscape } from './site.js?v=5';
 
 export const LV = {
   g: { floor: 0.44, ceil: 3.44 },
@@ -678,7 +678,8 @@ export function makeStage(canvas, { alpha = false } = {}) {
   // ambient occlusion (soft contact shadows in corners and under furniture) on computers only
   let composer = null, gtao = null, aoAmount = 1;
   if (!small) {
-    composer = new EffectComposer(renderer);
+    // multisampled like the plain renderer, so edges stay the same when the occlusion fades in
+    composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 }));
     composer.addPass(new RenderPass(scene, camera));
     gtao = new GTAOPass(scene, camera, 2, 2);
     gtao.updateGtaoMaterial({ radius: .45, distanceExponent: 1.2, thickness: 1.2, scale: 1.1, samples: 12, distanceFallOff: 1 });
@@ -692,23 +693,39 @@ export function makeStage(canvas, { alpha = false } = {}) {
     composer.addPass(gtao);
     composer.addPass(new OutputPass());
   }
+  // pixel budget: big windows and scaled screens (125%, 150%) get a lower pixel ratio,
+  // so the frame costs about the same as a full-HD window at 85%
+  const BUDGET = small ? 1.2e6 : 1.7e6;
   const fit = () => {
     const w = canvas.clientWidth, h = canvas.clientHeight;
-    if (canvas.width !== Math.round(w * renderer.getPixelRatio()) || canvas.height !== Math.round(h * renderer.getPixelRatio())) {
+    const pr = Math.round(Math.min(devicePixelRatio, small ? 1.25 : 1.5, Math.sqrt(BUDGET / Math.max(1, w * h))) * 20) / 20;
+    if (pr !== renderer.getPixelRatio() || canvas.width !== Math.round(w * pr) || canvas.height !== Math.round(h * pr)) {
+      renderer.setPixelRatio(pr);
       renderer.setSize(w, h, false);
       if (composer) { composer.setPixelRatio(renderer.getPixelRatio()); composer.setSize(w, h); }
     }
     camera.aspect = w / h; camera.updateProjectionMatrix();
   };
   // ao fades out for the paper drawing (v = 0) and in for the real house (v = 1)
-  const setAO = v => { aoAmount = v; if (gtao) gtao.blendIntensity = v; };
+  const setAO = v => { aoAmount = v; };
   // redraw the shadow map only when a floor or roof moved or was hidden (scroll page, level buttons) or FX says so
   let lastKey = '';
+  // the ambient occlusion pass is the most expensive part of a frame: it is skipped while the camera
+  // moves (you don't see it in motion) and fades back in over about a quarter second once it stops
+  let aoFade = 1;
+  const lastCam = new Float32Array(16);
   const render = () => {
     let key = '';
     for (const o of scene.children) for (const c of o.children) key += (c.visible ? 1 : 0) + ':' + c.position.y.toFixed(3) + ':' + c.children.length + '|';
     if (key !== lastKey || FX.shadows) { renderer.shadowMap.needsUpdate = true; lastKey = key; FX.shadows = false; }
-    return composer && aoAmount > .01 ? composer.render() : renderer.render(scene, camera);
+    camera.updateMatrixWorld();
+    const m = camera.matrixWorld.elements;
+    let moving = false;
+    for (let i = 0; i < 16; i++) { if (Math.abs(m[i] - lastCam[i]) > 1e-4) moving = true; lastCam[i] = m[i]; }
+    aoFade = moving ? 0 : Math.min(1, aoFade + .07);
+    const ao = aoAmount * aoFade * aoFade;
+    if (gtao) gtao.blendIntensity = ao;
+    return composer && ao > .01 ? composer.render() : renderer.render(scene, camera);
   };
   return { renderer, scene, camera, fit, render, setAO };
 }
