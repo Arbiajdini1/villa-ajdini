@@ -17,7 +17,8 @@ G.caps.visible = false;
 // ---- player ----
 const EYE = 1.62, RAD = .22, STEP = .36;
 const me = { x: 4.39, z: 17, feet: 0, vy: 0, yaw: 0, pitch: -.05 };
-window.villaPlayer = me; // handy for debugging in the consoleconst ray = new THREE.Raycaster(); ray.far = 60;
+window.villaPlayer = me; // handy for debugging in the console
+const ray = new THREE.Raycaster(); ray.far = 60;
 const down = new THREE.Vector3(0, -1, 0), from = new THREE.Vector3();
 function groundAt(x, z, feet) {
   from.set(x, feet + STEP + .05, z); ray.set(from, down);
