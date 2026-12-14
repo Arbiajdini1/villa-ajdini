@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="sq">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Villa Ajdini</title>
+<meta name="claude:search" content="Portfolio page (in Albanian) for a two-storey Tuscan-style villa design. Scrolling walks the camera from the ground floor plan drawing into a 3D model of the house, through the entrance, living room and stair to a furnished bedroom, out to the pool and grill pavilion and up over the 6,000 m² plot, then shows the architectural drawings and renders. Paper-and-ink drawing style with terracotta accents, like an architecture studio project page.">
+<meta name="description" content="Villa Ajdini — vilë dykatëshe në stil toskan, me pishinë dhe pavijon me skarë. Lëviz poshtë për të hyrë nga plani në shtëpinë 3D të mobiluar.">
+<meta property="og:title" content="Villa Ajdini — vilë toskane, 3D interaktive">
+<meta property="og:description" content="Nga plani i katit te modeli 3D i mobiluar i vilës, pastaj shëtit vetë nëpër të.">
+<meta property="og:image" content="assets/img/render-garden.jpg">
+<meta property="og:type" content="website">
+<meta name="theme-color" content="#ece8de">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..800&family=IBM+Plex+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/css/site.css">
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+
+<div id="loader" role="status">
+  <div class="mono">Villa Lalz · Durrës, Shqipëri</div>
+  <h2>Kjo është shëtitja që vizatuam për të.</h2>
+  <div class="bar mono"><span>Duke vizatuar</span><i><b id="ldBar"></b></i><span id="ldPct">0%</span></div>
+</div>
+
+<header class="top">
+  <a class="logo" href="#walk">Villa Lalz</a>
+  <a class="pill solid" href="tour.html">Shëtit vetë</a>
+</header>
+
+<section id="walk" aria-label="Shëtitje nëpër vilë duke lëvizur faqen">
+  <div class="stage">
+    <div class="sky" id="sky"></div>
+    <canvas id="c3d" aria-label="Modeli 3D i vilës"></canvas>
+    <div class="labels" id="labels"></div>
+
+    <div class="hero" id="hero">
+      <div class="mono">Villa Lalz · Durrës · 2026</div>
+      <h1>Villa <em>Ajdini</em></h1>
+      <p>Shtëpi dykatëshe në stil toskan, 230&nbsp;m² në dy kate, jashtë Durrësit. Lëviz poshtë dhe hyr brenda vizatimit.</p>
+      <div class="tblock">
+        <div><small>Projekti</small><span>Villa Lalz</span></div>
+        <div><small>Vizatimi</small><span>Plani i katit përdhe</span></div>
+        <div><small>Shkalla</small><span>1 : 100</span></div>
+        <div><small>Fleta</small><span>002</span></div>
+      </div>
+    </div>
+
+    <article class="card off" id="card" aria-live="polite">
+      <div class="k mono"><span id="cK"></span><span id="cN"></span></div>
+      <h3 id="cT"></h3>
+      <div class="dim mono" id="cD"></div>
+      <p id="cP"></p>
+      <a class="pill solid" id="cA" href="tour.html" hidden>Shëtit vetë</a>
+    </article>
+
+    <div class="ruler" aria-hidden="true"><i id="mark"></i></div>
+    <nav class="chap" id="chap" aria-label="Kapitujt"></nav>
+    <div class="hint mono" id="hint">Lëviz poshtë për të hyrë</div>
+  </div>
+</section>
+
+<section class="sec" id="drawings">
+  <header>
+    <h2>Vizatimet</h2>
+    <p>Projekti arkitektonik nga i cili është ndërtuar modeli: planimetritë, mobilimi, çatia, prerja dhe të katër fasadat.</p>
+  </header>
+  <div class="grid" id="gDraw"></div>
+</section>
+
+<section class="sec" id="renders">
+  <header>
+    <h2>Renderat</h2>
+    <p>Pamje të shtëpisë së përfunduar, të fasadës nga kopshti dhe të tarracës së pishinës.</p>
+  </header>
+  <div class="grid big" id="gRend"></div>
+</section>
+
+<section class="sec" id="facts">
+  <header><h2>Në shifra</h2></header>
+  <div class="facts">
+    <div><b>230 m²</b><small>Sipërfaqja bruto, dy kate</small></div>
+    <div><b>10,5 × 11,0</b><small>Gjurma e shtëpisë në metra</small></div>
+    <div><b>5</b><small>Dhoma gjumi</small></div>
+    <div><b>4</b><small>Banjo dhe WC</small></div>
+    <div><b>8,29 m</b><small>Lartësia deri te kulmi i çatisë</small></div>
+    <div><b>3,25 m</b><small>Lartësia nga kati në kat</small></div>
+    <div><b>6.000 m²</b><small>Toka, me vilën në pjesën më të lartë</small></div>
+    <div><b>5 × 12 m</b><small>Pishina, në të njëjtin nivel me tarracën dhe skarën</small></div>
+  </div>
+</section>
+
+<section class="finale" id="finale">
+  <div class="mono">Villa Lalz · model interaktiv</div>
+  <h2>Shëtit vetë.</h2>
+  <p>Hap modelin e plotë 3D dhe eksploro çdo dhomë me ritmin tënd, në këmbë ose nga lart.</p>
+  <a class="pill" href="tour.html">Hap shëtitjen 3D</a>
+</section>
+<footer class="mono">
+  <span>Villa Lalz · Durrës, Shqipëri · 2026</span>
+</footer>
+
+<dialog id="lb" aria-label="Shikuesi i vizatimeve">
+  <div class="lb">
+    <header><span class="mono" id="lbT"></span><button class="pill" id="lbX">Mbyll</button></header>
+    <figure><img id="lbI" alt=""></figure>
+    <nav><button class="pill" id="lbP">E mëparshmja</button><button class="pill" id="lbN">Tjetra</button></nav>
+  </div>
+</dialog>
+
+<script src="assets/js/gallery.js"></script>
+<script type="module" src="assets/js/walk.js"></script>
+</body>
+</html>

@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="sq">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Villa Ajdini · shëtitje 3D</title>
+<meta name="claude:search" content="Interactive 3D walkthrough of a two-storey Tuscan-style villa. Walk through every room in first person with the keyboard and mouse or a touch joystick, or fly around the house and cut it open floor by floor. Architecture visualisation, virtual tour.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..800&family=IBM+Plex+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/css/site.css">
+<style>
+  html,body{height:100%;overflow:hidden}
+  #view{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab;background:linear-gradient(#7fa7c9,#cfe0ea 55%,#f2e6d2)}
+  #view:active{cursor:grabbing}
+  .ui{position:fixed;z-index:5}
+  .tbar{top:12px;left:12px;right:12px;display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between;align-items:center;pointer-events:none}
+  .tbar>*{pointer-events:auto}
+  .seg{display:inline-flex;border:1.5px solid var(--ink);border-radius:999px;overflow:hidden;background:var(--paper)}
+  .seg button{min-height:40px;padding:0 16px;border:0;background:none;font-family:var(--mono);font-size:12px;letter-spacing:.08em;text-transform:uppercase;cursor:pointer;color:var(--ink)}
+  .seg button+button{border-left:1.5px solid var(--ink)}
+  .seg button[aria-pressed=true]{background:var(--ink);color:var(--paper)}
+  .room{left:12px;bottom:12px;background:var(--paper);border:1.5px solid var(--ink);padding:10px 14px;min-width:200px}
+  .room b{display:block;font-stretch:72%;font-weight:800;font-size:24px;text-transform:uppercase;line-height:1.05}
+  .room small{color:var(--accent)}
+  .jump{right:12px;bottom:12px;display:flex;gap:8px;align-items:center;background:var(--paper);border:1.5px solid var(--ink);padding:6px 8px 6px 12px}
+  .jump select{font:16px var(--sans);min-height:36px;border:1px solid var(--line);background:#fff;color:var(--ink);padding:0 8px;max-width:58vw}
+  .help{left:50%;bottom:14px;transform:translateX(-50%);color:var(--ink);background:rgba(236,232,222,.85);padding:6px 12px;border-radius:999px;white-space:nowrap}
+  #stick{left:24px;bottom:110px;width:120px;height:120px;border-radius:50%;border:1.5px solid var(--ink);background:rgba(236,232,222,.55);display:none;touch-action:none}
+  #stick i{position:absolute;left:50%;top:50%;width:48px;height:48px;margin:-24px;border-radius:50%;background:var(--ink)}
+  @media (pointer:coarse){#stick{display:block}.help{display:none}}
+  @media (max-width:720px){.help{display:none}.room{bottom:auto;top:116px;min-width:0}.room b{font-size:18px}}
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<canvas id="view" aria-label="Shëtitje 3D nëpër vilë"></canvas>
+
+<div class="ui tbar">
+  <a class="pill" href="index.html">← Villa Lalz</a>
+  <div class="seg" role="group" aria-label="Mënyra e shikimit">
+    <button id="mWalk" aria-pressed="true">Ec</button><button id="mFly" aria-pressed="false">Fluturo</button>
+  </div>
+  <div class="seg" id="lvls" role="group" aria-label="Katet" hidden>
+    <button data-l="all" aria-pressed="true">Gjithë shtëpia</button><button data-l="g" aria-pressed="false">Përdhe</button><button data-l="f" aria-pressed="false">Kati 1</button>
+  </div>
+</div>
+
+<div class="ui room" id="room"><small class="mono" id="rF">Jashtë</small><b id="rN">Kopshti i përparmë</b></div>
+<label class="ui jump mono">Shko te <select id="go"></select></label>
+<div class="ui help mono" id="help">Tërhiq për të parë · WASD ose shigjetat për të ecur · Shift për të vrapuar</div>
+<div class="ui" id="stick" aria-hidden="true"><i id="knob"></i></div>
+
+<script type="module" src="assets/js/tour.js"></script>
+</body>
+</html>
