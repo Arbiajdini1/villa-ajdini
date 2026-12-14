@@ -68,7 +68,7 @@ const ORDER = [...new Set(K.map(k => k.c))].filter(c => c !== 'plan');
 
 // ---- scene ----
 const canvas = $('c3d');
-const { renderer, scene, camera, fit } = makeStage(canvas, { alpha: true });
+const { renderer, scene, camera, fit, render, setAO } = makeStage(canvas);
 renderer.setClearColor(0x000000, 0);
 goal = 40;
 const villa = buildVilla();
@@ -138,6 +138,7 @@ function frame(now) {
 
   const sk = lerp(a.sk, b.sk, s), fl = lerp(a.fl, b.fl, s), rf = lerp(a.rf, b.rf, s), lab = lerp(a.lab, b.lab, s);
   villa.setSketch(sk);
+  setAO(1 - sk);
   $('sky').style.opacity = (1 - sk).toFixed(3);
   const G = villa.groups;
   G.first.visible = fl > .01; G.first.position.y = (1 - fl) * 9;
@@ -177,7 +178,7 @@ function frame(now) {
   }
 
   villa.updateDoors(camera.position, reduce ? 1 : dt * 1.6);
-  renderer.render(scene, camera);
+  render();
   if (goal < 100) goal = 100;
   requestAnimationFrame(frame);
 }

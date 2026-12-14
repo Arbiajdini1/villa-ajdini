@@ -3,6 +3,11 @@
 // Origin = outer corner top-left of the plan. Ground slab top +0.44, first floor +3.69.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { furnish } from './furniture.js';
 import { landscape } from './site.js';
 
@@ -141,57 +146,23 @@ function specks(g, s, r, n, light, dark, a) {
   }
   g.globalAlpha = 1;
 }
+// photo textures (Poly Haven, CC0): colour, normal and AO/roughness/metal packed maps, sized in metres
+const TL = new THREE.TextureLoader();
+const texCache = {};
+function photo(file, metres, srgb) {
+  const key = file + '@' + metres;
+  if (texCache[key]) return texCache[key];
+  const t = TL.load(`assets/tex/${file}.jpg`);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(1 / metres, 1 / metres); t.anisotropy = 8;
+  if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+  return (texCache[key] = t);
+}
+function pbr(id, metres, { normal = 1, ...o } = {}) {
+  const arm = photo(id + '_arm', metres);
+  return { map: photo(id, metres, true), normalMap: photo(id + '_n', metres), normalScale: new THREE.Vector2(normal, normal), roughnessMap: arm, aoMap: arm, roughness: 1, ...o };
+}
 function makeTextures() {
   return {
-    plaster: tex(512, 2, (g, s, r) => { g.fillStyle = '#ece3d3'; g.fillRect(0, 0, s, s); specks(g, s, r, 14000, '#fffaf0', '#b9ab92', .16); }, 3),
-    stone: tex(512, 1.4, (g, s, r) => {
-      g.fillStyle = '#b39a72'; g.fillRect(0, 0, s, s);
-      let y = 0;
-      while (y < s) {
-        const h = 46 + r() * 50; let x = -r() * 80;
-        while (x < s) {
-          const w = 70 + r() * 110, k = r();
-          g.fillStyle = `hsl(${36 + k * 8},${34 + k * 14}%,${66 + r() * 12}%)`;
-          g.beginPath(); g.roundRect(x + 3, y + 3, w - 6, Math.min(h, s - y) - 6, 9); g.fill();
-          x += w;
-        }
-        y += h;
-      }
-      specks(g, s, r, 9000, '#fff7e6', '#7d6848', .25);
-    }, 7),
-    trav: tex(512, .6, (g, s, r) => {
-      g.fillStyle = '#ddd2bf'; g.fillRect(0, 0, s, s);
-      for (let i = 0; i < 26; i++) { g.strokeStyle = `rgba(160,140,110,${.08 + r() * .1})`; g.lineWidth = 1 + r() * 3; g.beginPath(); const y = r() * s; g.moveTo(0, y); g.bezierCurveTo(s * .3, y + r() * 30 - 15, s * .6, y + r() * 30 - 15, s, y + r() * 20 - 10); g.stroke(); }
-      specks(g, s, r, 5000, '#fbf6ec', '#a8977a', .18);
-      g.strokeStyle = '#bfb196'; g.lineWidth = 4; g.strokeRect(0, 0, s, s);
-    }, 5),
-    wood: tex(512, 1.2, (g, s, r) => {
-      const cols = ['#b88a5c', '#a87b50', '#c29567', '#9d7149', '#b4875a'];
-      const ph = s / 8;
-      for (let i = 0; i < 8; i++) {
-        let x = -r() * s;
-        while (x < s) {
-          const w = s * (.45 + r() * .6);
-          g.fillStyle = cols[(r() * cols.length) | 0]; g.fillRect(x, i * ph, w, ph);
-          for (let k = 0; k < 7; k++) { g.strokeStyle = 'rgba(70,45,25,.18)'; g.lineWidth = 1; g.beginPath(); const yy = i * ph + r() * ph; g.moveTo(x, yy); g.lineTo(x + w, yy + r() * 4 - 2); g.stroke(); }
-          g.fillStyle = 'rgba(60,40,22,.55)'; g.fillRect(x, i * ph, 2, ph);
-          x += w;
-        }
-        g.fillStyle = 'rgba(60,40,22,.45)'; g.fillRect(0, i * ph, s, 2);
-      }
-    }, 9),
-    roof: tex(512, 1.6, (g, s, r) => {
-      const rows = 8, rh = s / rows, cw = s / 10;
-      for (let i = 0; i < rows; i++) for (let j = -1; j < 11; j++) {
-        const x = j * cw + (i % 2) * cw / 2, k = r();
-        const gr = g.createLinearGradient(x, 0, x + cw, 0);
-        gr.addColorStop(0, `hsl(16,${52 + k * 10}%,${30 + k * 6}%)`);
-        gr.addColorStop(.5, `hsl(18,${58 + k * 10}%,${46 + k * 8}%)`);
-        gr.addColorStop(1, `hsl(16,${52 + k * 10}%,${32 + k * 6}%)`);
-        g.fillStyle = gr; g.fillRect(x, i * rh, cw, rh);
-        g.fillStyle = 'rgba(40,15,5,.45)'; g.fillRect(x, i * rh + rh - 5, cw, 5);
-      }
-    }, 11),
     shutter: tex(256, .6, (g, s, r) => {
       const n = 10, h = s / n;
       for (let i = 0; i < n; i++) {
@@ -201,13 +172,6 @@ function makeTextures() {
       }
       specks(g, s, r, 1500, '#9db08a', '#26301f', .25);
     }, 19),
-    grass: tex(512, 5, (g, s, r) => { g.fillStyle = '#7b9150'; g.fillRect(0, 0, s, s); specks(g, s, r, 26000, '#a5b86d', '#4f6533', .35); }, 13),
-    paving: tex(512, 2.4, (g, s, r) => {
-      g.fillStyle = '#b7ad9c'; g.fillRect(0, 0, s, s);
-      let y = 0;
-      while (y < s) { const h = 60 + r() * 70; let x = -r() * 60; while (x < s) { const w = 70 + r() * 120, k = r(); g.fillStyle = `hsl(38,${10 + k * 8}%,${74 + r() * 9}%)`; g.fillRect(x + 3, y + 3, w - 6, h - 6); x += w; } y += h; }
-      specks(g, s, r, 8000, '#f4efe4', '#8d8371', .2);
-    }, 17),
   };
 }
 
@@ -235,20 +199,21 @@ function makeMaterials(SK) {
   };
   const std = o => patch(new THREE.MeshStandardMaterial({ roughness: .9, metalness: 0, ...o }));
   return {
-    plaster: patch(new THREE.MeshStandardMaterial({ map: T.plaster, roughness: .9 }), true),
+    // smooth lime stucco: colour only, with the photo's fine bumps and roughness
+    plaster: patch(new THREE.MeshStandardMaterial({ ...pbr('white_plaster_02', 2.5, { normal: .35 }), map: null, aoMap: null, color: '#f3ede2' }), true),
     trim: std({ color: '#f1e6d2', roughness: .8 }),
     shutter: std({ map: T.shutter, roughness: .7 }),
     iron: std({ color: '#2a2522', roughness: .45, metalness: .6 }),
     rcap: std({ color: '#9a4428', roughness: .7 }),
     fan: std({ color: '#86a2ad', roughness: .15, metalness: .3 }),
     // furniture
-    fabric: std({ color: '#d3c6b1' }),
-    fabric2: std({ color: '#e3dbcb' }),
-    linen: std({ color: '#f7f4ee', roughness: 1 }),
-    duvet: std({ color: '#dccbae', roughness: 1 }),
-    throw: std({ color: '#b25f3e', roughness: 1 }),
-    oak: std({ color: '#b88b5d', roughness: .6 }),
-    walnut: std({ color: '#6b4a33', roughness: .55 }),
+    fabric: std(pbr('rough_linen', .7, { color: '#d9ccb6' })),
+    fabric2: std(pbr('rough_linen', .7, { color: '#ece4d4' })),
+    linen: std(pbr('rough_linen', .5, { color: '#fbf8f2', normal: .5 })),
+    duvet: std(pbr('rough_linen', .6, { color: '#e6d6ba' })),
+    throw: std(pbr('rough_linen', .4, { color: '#b5583a' })),
+    oak: std(pbr('oak_veneer_01', 1.2, { color: '#e2c6a0', roughness: .75 })),
+    walnut: std(pbr('oak_veneer_01', 1.2, { color: '#7b583f', roughness: .7 })),
     cab: std({ color: '#efe8da', roughness: .6 }),
     cabK: std({ color: '#a9b496', roughness: .6 }),
     brass: std({ color: '#b9913f', roughness: .35, metalness: .75 }),
@@ -257,30 +222,30 @@ function makeMaterials(SK) {
     chrome: std({ color: '#cfd4d7', roughness: .2, metalness: .9 }),
     black: std({ color: '#1e1e20', roughness: .35 }),
     mirror: std({ color: '#cbd6dc', roughness: .04, metalness: .95 }),
-    rug: std({ color: '#a35f40', roughness: 1 }),
-    rug2: std({ color: '#cdb994', roughness: 1 }),
+    rug: std(pbr('rough_linen', .35, { color: '#b06a4a' })),
+    rug2: std(pbr('rough_linen', .35, { color: '#d8c6a2' })),
     plant: std({ color: '#587540' }),
     pot: std({ color: '#b5643f' }),
     soil: std({ color: '#3b2c20' }),
     // garden
-    deck: std({ map: T.wood, color: '#dcc7ad', roughness: .75 }),
-    tile: std({ color: '#2f8aa3', roughness: .3 }),
-    water: patch(new THREE.MeshStandardMaterial({ color: '#46b3cc', roughness: .04, metalness: .25, transparent: true, opacity: .7, depthWrite: false })),
+    deck: std(pbr('wood_floor_deck', 2.2, { color: '#f4ebe0' })),
+    tile: std(pbr('marble_mosaic_tiles', .9, { color: '#4fb6d6', roughness: .6 })),
+    water: patch(new THREE.MeshStandardMaterial({ color: '#2f9cbc', roughness: .02, metalness: .1, transparent: true, opacity: .72, depthWrite: false, envMapIntensity: 1.6 })),
     lavender: std({ color: '#8a72b8' }),
     olive: std({ color: '#8b9a72' }),
     canvas: std({ color: '#f3eee4', side: THREE.DoubleSide }),
-    stone: std({ map: T.stone }),
-    plinth: std({ map: T.trav, color: '#d9cdb8' }),
-    trav: std({ map: T.trav, roughness: .55 }),
-    wood: std({ map: T.wood, roughness: .6 }),
-    roof: std({ map: T.roof, roughness: .75, side: THREE.DoubleSide }),
-    grass: std({ map: T.grass }),
-    paving: std({ map: T.paving }),
+    stone: std(pbr('sandstone_blocks_08', 2, { color: '#efe2c8' })),
+    plinth: std(pbr('sandstone_blocks_08', 1.6, { color: '#d9cbb0' })),
+    trav: std(pbr('marble_01', 2.4, { color: '#fbf3e6', roughness: .55 })),
+    wood: std(pbr('wood_floor', 2, { roughness: .8 })),
+    roof: std(pbr('clay_roof_tiles_02', 2.4, { side: THREE.DoubleSide })),
+    grass: std(pbr('leafy_grass', 3.5, { color: '#a9c47a' })),
+    paving: std(pbr('marble_01', 3, { color: '#f2e9da' })),
     frame: std({ color: '#3a322b', roughness: .5, metalness: .3 }),
-    door: std({ color: '#8a5a33', roughness: .55 }),
+    door: std(pbr('oak_veneer_01', 1.4, { color: '#a4724a', roughness: .7 })),
     leaf: std({ color: '#5f7044', roughness: .9 }),
     bark: std({ color: '#6b5038' }),
-    glass: patch(new THREE.MeshStandardMaterial({ color: '#a9c6d4', roughness: .05, metalness: .25, transparent: true, opacity: .28, depthWrite: false })),
+    glass: patch(new THREE.MeshStandardMaterial({ color: '#b8ccd4', roughness: .02, metalness: 0, transparent: true, opacity: .2, depthWrite: false, envMapIntensity: 2 })),
     cap: new THREE.MeshBasicMaterial({ color: '#1b1a17' }),
   };
 }
@@ -562,7 +527,29 @@ export function buildVilla() {
     }
   };
 
-  const setSketch = v => { SK.value = v; EDGE.opacity = .1 + .85 * v; };
+  // sky dome: the photographed sky, read the same way three.js reads the lighting HDR,
+  // fading to paper with the drawing. It follows the camera so it never gets closer.
+  {
+    const skyTex = TL.load('assets/tex/sky.jpg');
+    skyTex.generateMipmaps = false; skyTex.minFilter = THREE.LinearFilter;
+    const dome = new THREE.Mesh(new THREE.SphereGeometry(240, 48, 24), new THREE.ShaderMaterial({
+      uniforms: { map: { value: skyTex }, uSketch: SK },
+      vertexShader: 'varying vec3 vD; void main(){ vD = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+      fragmentShader: `uniform sampler2D map; uniform float uSketch; varying vec3 vD;
+        void main(){
+          vec3 d = normalize(vD);
+          vec2 uv = vec2(atan(d.z, d.x) * 0.1591549 + 0.5, max(asin(clamp(d.y, -1.0, 1.0)) * 0.3183099 + 0.5, 0.503));
+          gl_FragColor = vec4(mix(texture2D(map, uv).rgb, vec3(${PAPER.join(',')}), uSketch), 1.0);
+        }`,
+      side: THREE.BackSide, depthWrite: false, fog: false, toneMapped: false,
+    }));
+    dome.frustumCulled = false; dome.renderOrder = -1;
+    dome.onBeforeRender = (r, s, cam) => { dome.position.copy(cam.position); dome.updateMatrixWorld(); };
+    root.add(dome);
+  }
+
+  // ink outlines belong to the drawing only: gone completely once the house is "real"
+  const setSketch = v => { SK.value = v; EDGE.opacity = .95 * v; EDGE.visible = v > .01; };
   setSketch(0);
   return { root, groups, colliders, walk, setSketch, updateDoors, center: new THREE.Vector3(5.24, 3.5, 5.49) };
 }
@@ -574,31 +561,65 @@ export function makeStage(canvas, { alpha = false } = {}) {
   const small = matchMedia('(pointer: coarse)').matches || Math.min(innerWidth, innerHeight) < 600;
   renderer.setPixelRatio(Math.min(devicePixelRatio, small ? 1.5 : 2));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.05;
+  renderer.toneMapping = THREE.AgXToneMapping;
+  renderer.toneMappingExposure = 1.1;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   const scene = new THREE.Scene();
-  scene.add(new THREE.HemisphereLight('#e4eef7', '#e6dccb', 1.6));
-  const sun = new THREE.DirectionalLight('#fff0d8', 2.6);
+  const hemi = new THREE.HemisphereLight('#e4eef7', '#e6dccb', 1.4);
+  // light bouncing up off floors and paving onto ceilings and eaves (cheap stand-in for global illumination)
+  const bounce = new THREE.DirectionalLight('#f3e4cc', .75);
+  bounce.position.set(.3, -1, .2);
+  scene.add(hemi, bounce);
+  const sun = new THREE.DirectionalLight('#fff2dc', 3.2);
+  // image-based light from the sky photo; the sun is moved to where the photo's sun is
+  new RGBELoader().load('assets/tex/sky_1k.hdr', hdr => {
+    const pm = new THREE.PMREMGenerator(renderer);
+    scene.environment = pm.fromEquirectangular(hdr).texture;
+    scene.environmentIntensity = .85;
+    hemi.intensity = .35;
+    const { data, width, height } = hdr.image;
+    const val = data instanceof Uint16Array ? THREE.DataUtils.fromHalfFloat : v => v;
+    let best = -1, bi = 0;
+    for (let i = 0; i < width * height; i++) { const g = val(data[i * 4 + 1]); if (g > best) { best = g; bi = i; } }
+    const u = (bi % width + .5) / width, v = 1 - (Math.floor(bi / width) + .5) / height;
+    const phi = (u - .5) * Math.PI * 2, lat = Math.min(.95, Math.max(.6, (v - .5) * Math.PI));
+    sun.position.set(Math.cos(phi) * Math.cos(lat), Math.sin(lat), Math.sin(phi) * Math.cos(lat)).multiplyScalar(36).add(sun.target.position);
+    hdr.dispose(); pm.dispose();
+  });
   // shadows cover the villa, the garden terrace, the pavilion and the pool
   sun.position.set(13 + 16, 22, 2 + 13);
   sun.target.position.set(13, 0, 2);
   sun.castShadow = true;
   sun.shadow.mapSize.setScalar(small ? 2048 : 3072);
   Object.assign(sun.shadow.camera, { left: -24, right: 24, top: 24, bottom: -24, near: 1, far: 80 });
-  scene.fog = new THREE.Fog('#e2e4dd', 110, 290);
+  scene.fog = new THREE.Fog('#dfe5e6', 110, 290);
   sun.shadow.bias = -.0004; sun.shadow.normalBias = .02;
   scene.add(sun, sun.target);
   const camera = new THREE.PerspectiveCamera(55, 1, .05, 300);
+  // ambient occlusion (soft contact shadows in corners and under furniture) on computers only
+  let composer = null, gtao = null, aoAmount = 1;
+  if (!small) {
+    composer = new EffectComposer(renderer);
+    composer.addPass(new RenderPass(scene, camera));
+    gtao = new GTAOPass(scene, camera, 2, 2);
+    gtao.updateGtaoMaterial({ radius: .45, distanceExponent: 1.2, thickness: 1.2, scale: 1.1, samples: 16, distanceFallOff: 1 });
+    gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 12 });
+    composer.addPass(gtao);
+    composer.addPass(new OutputPass());
+  }
   const fit = () => {
     const w = canvas.clientWidth, h = canvas.clientHeight;
     if (canvas.width !== Math.round(w * renderer.getPixelRatio()) || canvas.height !== Math.round(h * renderer.getPixelRatio())) {
       renderer.setSize(w, h, false);
+      if (composer) { composer.setPixelRatio(renderer.getPixelRatio()); composer.setSize(w, h); }
     }
     camera.aspect = w / h; camera.updateProjectionMatrix();
   };
-  return { renderer, scene, camera, fit };
+  // ao fades out for the paper drawing (v = 0) and in for the real house (v = 1)
+  const setAO = v => { aoAmount = v; if (gtao) gtao.blendIntensity = v; };
+  const render = () => (composer && aoAmount > .01 ? composer.render() : renderer.render(scene, camera));
+  return { renderer, scene, camera, fit, render, setAO };
 }
 
 export function skyTexture() {

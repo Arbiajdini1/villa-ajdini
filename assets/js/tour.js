@@ -6,7 +6,7 @@ import { heightAt } from './site.js';
 
 const $ = id => document.getElementById(id);
 const canvas = $('view');
-const { renderer, scene, camera, fit } = makeStage(canvas, { alpha: true });
+const { renderer, scene, camera, fit, render, setAO } = makeStage(canvas);
 renderer.setClearColor(0x000000, 0);
 camera.rotation.order = 'YXZ';
 const villa = buildVilla();
@@ -166,7 +166,7 @@ function frame(now) {
     orbit.update();
   }
   villa.updateDoors(camera.position, dt);
-  renderer.render(scene, camera);
+  render();
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
