@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
@@ -247,6 +248,7 @@ function makeMaterials(SK) {
     bark: std({ color: '#6b5038' }),
     glass: patch(new THREE.MeshStandardMaterial({ color: '#b8ccd4', roughness: .02, metalness: 0, transparent: true, opacity: .2, depthWrite: false, envMapIntensity: 2 })),
     cap: new THREE.MeshBasicMaterial({ color: '#1b1a17' }),
+    _patch: patch, // lets loaded models fade to paper with the drawing too
   };
 }
 
@@ -488,13 +490,15 @@ export function buildVilla() {
   // the land: terraces, pool, grill pavilion, trees, boundary (site.js)
   landscape({ put, box, flat, worldUV, colliders, THREE, R4 });
 
-  furnish({ put, box, worldUV, colliders, LV, THREE });
+  const models = furnish({ put, box, worldUV, colliders, LV, THREE });
 
   // merge bins into meshes
   const walk = [];
   for (const [key, list] of bins) {
     const [grp, mat, w] = key.split('|');
     const geo = mergeGeometries(list, false);
+    // 'ink': furniture that only exists as outlines in the plan drawing (the real model stands in its place)
+    if (mat === 'ink') { groups[grp].add(new THREE.LineSegments(new THREE.EdgesGeometry(geo, 30), EDGE)); continue; }
     const mesh = new THREE.Mesh(geo, M[mat]);
     mesh.castShadow = !['glass', 'grass', 'paving', 'cap', 'water', 'deck'].includes(mat);
     if (mat === 'water') mesh.renderOrder = 1;
@@ -505,6 +509,35 @@ export function buildVilla() {
     if (!['glass', 'grass', 'paving', 'cap', 'leaf', 'bark', 'iron', 'shutter', 'rcap', 'fan', 'plant', 'pot', 'soil', 'shade', 'chrome', 'brass', 'ceramic', 'rug', 'rug2', 'linen', 'duvet', 'throw', 'black', 'mirror', 'deck', 'tile', 'water', 'lavender', 'olive', 'canvas'].includes(mat)) {
       groups[grp].add(new THREE.LineSegments(new THREE.EdgesGeometry(geo, 30), EDGE));
     }
+  }
+
+  // real furniture models, loaded in the background and placed where the plans put them
+  {
+    const loader = new GLTFLoader(), cache = {}, v = new THREE.Vector3();
+    const load = f => (cache[f] ||= loader.loadAsync(`assets/models/${f}`).then(g => {
+      g.scene.traverse(o => {
+        if (!o.isMesh) return;
+        o.castShadow = o.receiveShadow = true;
+        for (const mt of [].concat(o.material)) if (!mt.userData.sk) { M._patch(mt); mt.userData.sk = 1; }
+      });
+      return g.scene;
+    }));
+    for (const s of models) load(s.file).then(src => {
+      const o = src.clone(true), wrap = new THREE.Group();
+      wrap.add(o);
+      let bb = new THREE.Box3().setFromObject(o);
+      if (s.h) o.scale.multiplyScalar(s.h / bb.getSize(v).y);
+      bb = new THREE.Box3().setFromObject(o);
+      const c = bb.getCenter(v);
+      o.position.set(-c.x, -bb.min.y, s.align === 'back' ? -bb.min.z : -c.z);
+      wrap.position.set(s.x, s.y, s.z); wrap.rotation.y = s.rot;
+      groups[s.grp].add(wrap);
+      if (s.cord) {
+        const top = s.y + bb.max.y - bb.min.y, cord = new THREE.Mesh(new THREE.CylinderGeometry(.005, .005, s.cord - top, 6), M.black);
+        cord.position.set(s.x, (top + s.cord) / 2, s.z);
+        groups[s.grp].add(cord);
+      }
+    }).catch(e => console.warn('model', s.file, e));
   }
 
   // hinged doors: closed by default, swing open while the viewer is close, close again behind them
