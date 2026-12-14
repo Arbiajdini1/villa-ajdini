@@ -282,7 +282,9 @@ function box(x0, y0, z0, x1, y1, z1) {
 }
 function shapeOf(pts) { const s = new THREE.Shape(); pts.forEach(([x, z], i) => i ? s.lineTo(x, -z) : s.moveTo(x, -z)); return s; }
 function prism(pts, y0, y1, holes = []) {
-  const s = shapeOf(pts); for (const h of holes) s.holes.push(shapeOf(h));
+  // a hole must wind the opposite way to its outline, or its side faces end up facing inwards
+  const cw = p => THREE.ShapeUtils.isClockWise(p.map(([x, z]) => new THREE.Vector2(x, -z)));
+  const s = shapeOf(pts); for (const h of holes) s.holes.push(shapeOf(cw(h) === cw(pts) ? [...h].reverse() : h));
   const g = new THREE.ExtrudeGeometry(s, { depth: y1 - y0, bevelEnabled: false });
   g.rotateX(-Math.PI / 2); g.translate(0, y0, 0);
   return worldUV(g);
@@ -429,8 +431,16 @@ export function buildVilla() {
     }
   }
   // string course at first floor level and a stepped cornice under the eaves
-  put('first', 'trim', box(-.1, 3.38, -.1, 10.58, 3.46, 11.08));
-  put('first', 'trim', box(-.09, 6.6, -.09, 10.57, 6.69, 11.07));
+  // (rings round the outer walls only, so nothing spans the stair well)
+  const band = (o, y0, y1, d = .2) => {
+    const [x0, z0, x1, z1] = [-o, -o, 10.48 + o, 10.976 + o];
+    put('first', 'trim', box(x0, y0, z0, x1, y1, d));
+    put('first', 'trim', box(x0, y0, 10.976 - d, x1, y1, z1));
+    put('first', 'trim', box(x0, y0, d, d, y1, 10.976 - d));
+    put('first', 'trim', box(10.48 - d, y0, d, x1, y1, 10.976 - d));
+  };
+  band(.1, 3.38, 3.46);
+  band(.09, 6.6, 6.69);
   put('first', 'trim', box(-.12, 6.52, -.12, 10.6, 6.6, 11.1));
 
   // arched stone portal round the front door (west front)
@@ -523,14 +533,19 @@ export function buildVilla() {
   }
 
   // real furniture models, loaded in the background and placed where the plans put them
+  const upstairs = [], downstairs = [];
   {
     const loader = new GLTFLoader(), cache = {}, v = new THREE.Vector3();
     const load = f => (cache[f] ||= loader.loadAsync(`assets/models/${f}`).then(g => {
+      const drop = [];
       g.scene.traverse(o => {
         if (!o.isMesh) return;
-        o.castShadow = o.receiveShadow = true;
+        if (/pebbles/.test(o.name)) { drop.push(o); return; } // 57k triangles hidden under the leaves
+        o.castShadow = !/leaves/.test(o.name);                 // dense indoor foliage: no sun shadow
+        o.receiveShadow = true;
         for (const mt of [].concat(o.material)) if (!mt.userData.sk) { M._patch(mt); mt.userData.sk = 1; }
       });
+      drop.forEach(o => o.removeFromParent());
       return g.scene;
     }));
     for (const s of models) load(s.file).then(src => {
@@ -546,8 +561,10 @@ export function buildVilla() {
       if (s.cord) {
         const top = s.y + bb.max.y - bb.min.y, cord = new THREE.Mesh(new THREE.CylinderGeometry(.005, .005, s.cord - top, 6), M.black);
         cord.position.set(s.x, (top + s.cord) / 2, s.z);
-        groups[s.grp].add(cord);
+        wrap.attach(cord);
       }
+      (s.grp === 'first' ? upstairs : downstairs).push(wrap);
+      FX.shadows = true;
     }).catch(e => console.warn('model', s.file, e));
   }
 
@@ -563,11 +580,23 @@ export function buildVilla() {
     groups[d.grp].add(pivot);
     return { pivot, cx: d.hx + d.w / 2, cz: d.hz, y: d.y0, open: 0 };
   });
-  const updateDoors = (pos, dt) => {
+  let floorShown = '';
+  // farOff: hide all furniture when the viewer is well away from the house (the walking tour uses this)
+  const updateDoors = (pos, dt, farOff = false) => {
     for (const d of doors) {
       const near = Math.hypot(pos.x - d.cx, pos.z - d.cz) < 2.4 && pos.y > d.y - .5 && pos.y < d.y + 3;
       d.open += ((near ? 1 : 0) - d.open) * Math.min(1, dt * 5);
+      if (Math.abs(d.pivot.rotation.y - d.open * 1.5) > 1e-4) FX.shadows = true;
       d.pivot.rotation.y = d.open * 1.5;
+    }
+    // inside the house only the furniture of the floor you stand on is drawn (the other is out of sight)
+    const inside = pos.x > .2 && pos.x < 10.3 && pos.z > .2 && pos.z < 10.8 && pos.y < 6.6;
+    const away = Math.hypot(Math.max(0, -pos.x, pos.x - 10.48), Math.max(0, -pos.z, pos.z - 10.98));
+    const f = inside ? (pos.y > 3.75 ? 'first' : 'ground') : farOff && away > 9 ? 'none' : 'both';
+    if (f !== floorShown) {
+      floorShown = f; FX.shadows = true;
+      for (const w of upstairs) w.visible = f === 'first' || f === 'both';
+      for (const w of downstairs) w.visible = f === 'ground' || f === 'both';
     }
   };
 
@@ -599,15 +628,19 @@ export function buildVilla() {
 }
 
 // ---------- shared scene setup ----------
+// the sun never moves, so its shadow map is redrawn only when something in the scene does
+export const FX = { shadows: true, redraw: true };
+THREE.DefaultLoadingManager.onProgress = () => { FX.redraw = true; FX.shadows = true; };
 export function makeStage(canvas, { alpha = false } = {}) {
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha });
-  // phones: fewer pixels and a smaller shadow map keep the frame rate up
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha, powerPreference: 'high-performance' });
+  // fewer pixels on sharp screens and phones, a smaller shadow map on phones: keeps the frame rate up
   const small = matchMedia('(pointer: coarse)').matches || Math.min(innerWidth, innerHeight) < 600;
-  renderer.setPixelRatio(Math.min(devicePixelRatio, small ? 1.5 : 2));
+  renderer.setPixelRatio(Math.min(devicePixelRatio, small ? 1.25 : 1.5));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.AgXToneMapping;
   renderer.toneMappingExposure = 1.1;
   renderer.shadowMap.enabled = true;
+  renderer.shadowMap.autoUpdate = false;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   const scene = new THREE.Scene();
   const hemi = new THREE.HemisphereLight('#e4eef7', '#e6dccb', 1.4);
@@ -630,6 +663,7 @@ export function makeStage(canvas, { alpha = false } = {}) {
     const phi = (u - .5) * Math.PI * 2, lat = Math.min(.95, Math.max(.6, (v - .5) * Math.PI));
     sun.position.set(Math.cos(phi) * Math.cos(lat), Math.sin(lat), Math.sin(phi) * Math.cos(lat)).multiplyScalar(36).add(sun.target.position);
     hdr.dispose(); pm.dispose();
+    FX.shadows = true;
   });
   // shadows cover the villa, the garden terrace, the pavilion and the pool
   sun.position.set(13 + 16, 22, 2 + 13);
@@ -647,7 +681,10 @@ export function makeStage(canvas, { alpha = false } = {}) {
     composer = new EffectComposer(renderer);
     composer.addPass(new RenderPass(scene, camera));
     gtao = new GTAOPass(scene, camera, 2, 2);
-    gtao.updateGtaoMaterial({ radius: .45, distanceExponent: 1.2, thickness: 1.2, scale: 1.1, samples: 16, distanceFallOff: 1 });
+    gtao.updateGtaoMaterial({ radius: .45, distanceExponent: 1.2, thickness: 1.2, scale: 1.1, samples: 12, distanceFallOff: 1 });
+    // computed at half resolution: soft shading doesn't need every pixel
+    const size = gtao.setSize.bind(gtao);
+    gtao.setSize = (w, h) => size(Math.ceil(w / 2), Math.ceil(h / 2));
     gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 12 });
     // leaf cards are cut-outs: keep their full rectangles out of the occlusion pass
     const hide = gtao.overrideVisibility.bind(gtao);
@@ -665,7 +702,14 @@ export function makeStage(canvas, { alpha = false } = {}) {
   };
   // ao fades out for the paper drawing (v = 0) and in for the real house (v = 1)
   const setAO = v => { aoAmount = v; if (gtao) gtao.blendIntensity = v; };
-  const render = () => (composer && aoAmount > .01 ? composer.render() : renderer.render(scene, camera));
+  // redraw the shadow map only when a floor or roof moved or was hidden (scroll page, level buttons) or FX says so
+  let lastKey = '';
+  const render = () => {
+    let key = '';
+    for (const o of scene.children) for (const c of o.children) key += (c.visible ? 1 : 0) + ':' + c.position.y.toFixed(3) + ':' + c.children.length + '|';
+    if (key !== lastKey || FX.shadows) { renderer.shadowMap.needsUpdate = true; lastKey = key; FX.shadows = false; }
+    return composer && aoAmount > .01 ? composer.render() : renderer.render(scene, camera);
+  };
   return { renderer, scene, camera, fit, render, setAO };
 }
 

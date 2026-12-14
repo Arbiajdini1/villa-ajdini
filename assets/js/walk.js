@@ -1,6 +1,6 @@
 // Scroll-driven walk: the plan drawing becomes the house, then the camera walks in.
 import * as THREE from 'three';
-import { buildVilla, makeStage, ROOMS } from './villa.js';
+import { buildVilla, makeStage, ROOMS, FX } from './villa.js';
 
 const $ = id => document.getElementById(id);
 
@@ -101,6 +101,7 @@ $('chap').addEventListener('click', e => {
 // ---- per-frame state ----
 const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
 let cur = 0, lastCard = '', last = performance.now();
+let lastCur = -1, lastW = 0, lastH = 0, idle = 0;
 const v3 = (a, b, s) => new THREE.Vector3(a[0] + (b[0] - a[0]) * s, a[1] + (b[1] - a[1]) * s, a[2] + (b[2] - a[2]) * s);
 const lerp = (a, b, s) => a + (b - a) * s;
 const tmp = new THREE.Vector3();
@@ -178,7 +179,13 @@ function frame(now) {
   }
 
   villa.updateDoors(camera.position, reduce ? 1 : dt * 1.6);
-  render();
+  // draw only while something changes (scrolling, a door swinging, a texture or model arriving)
+  // and only while the 3D section is on screen
+  const wr = walkSec.getBoundingClientRect(), onScreen = wr.bottom > 0 && wr.top < innerHeight;
+  const still = cur === lastCur && canvas.clientWidth === lastW && canvas.clientHeight === lastH && !FX.shadows && !FX.redraw;
+  idle = still ? idle + 1 : 0;
+  lastCur = cur; lastW = canvas.clientWidth; lastH = canvas.clientHeight; FX.redraw = false;
+  if (onScreen && idle < 45) render();
   if (goal < 100) goal = 100;
   requestAnimationFrame(frame);
 }
