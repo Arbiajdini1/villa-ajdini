@@ -1,6 +1,6 @@
 // Scroll-driven walk: the plan drawing becomes the house, then the camera walks in.
 import * as THREE from 'three';
-import { buildVilla, makeStage, ROOMS, FX } from './villa.js?v=8';
+import { buildVilla, makeStage, ROOMS, FX } from './villa.js?v=9';
 
 const $ = id => document.getElementById(id);
 
@@ -68,11 +68,12 @@ const ORDER = [...new Set(K.map(k => k.c))].filter(c => c !== 'plan');
 
 // ---- scene ----
 const canvas = $('c3d');
-const { renderer, scene, camera, fit, render, setAO } = makeStage(canvas);
+const { renderer, scene, camera, fit, render, setAO, warm } = makeStage(canvas);
 renderer.setClearColor(0x000000, 0);
 goal = 40;
 const villa = buildVilla();
 scene.add(villa.root);
+warm();
 goal = 80;
 
 // plan labels

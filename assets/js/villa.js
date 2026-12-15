@@ -9,9 +9,9 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { furnish } from './furniture.js?v=8';
-import { landscape } from './site.js?v=8';
-import { makeCountry } from './country.js?v=8';
+import { furnish } from './furniture.js?v=9';
+import { landscape } from './site.js?v=9';
+import { makeCountry } from './country.js?v=9';
 
 export const LV = {
   g: { floor: 0.44, ceil: 3.44 },
@@ -804,7 +804,12 @@ export function buildVilla() {
           float band = .85 * (1.0 - smoothstep(-.05, .35, d.y));
           c *= mix(vec3(1.0), vec3(${WARM.join(',')}), band);
           float s = max(dot(d, uSun), 0.0);
-          c += vec3(1.0, .78, .5) * (.07 * pow(s, 8.0) + .14 * pow(s, 90.0));
+          // the photo is washed out towards the sun: bring back blue there, keep the sun itself bright
+          float side = pow(max(dot(normalize(vec3(d.x, 0.0, d.z) + 1e-5), normalize(vec3(uSun.x, 0.0, uSun.z) + 1e-5)), 0.0), 1.5);
+          float wash = side * (1.0 - smoothstep(.02, .75, d.y)) * (1.0 - smoothstep(.93, .995, s));
+          float lum = dot(c, vec3(.299, .587, .114));
+          c = mix(vec3(lum), c, 1.0 + 1.1 * wash) * (1.0 - .2 * wash);
+          c += vec3(1.0, .82, .58) * (.03 * pow(s, 12.0) + .1 * pow(s, 120.0));
           gl_FragColor = vec4(mix(c, vec3(${PAPER.join(',')}), uSketch), 0.0);
         }`,
       side: THREE.BackSide, depthWrite: false, fog: false, toneMapped: false,
@@ -952,8 +957,24 @@ export function makeStage(canvas, { alpha = false } = {}) {
   // ao fades out for the paper drawing (v = 0) and in for the real house (v = 1)
   const setAO = v => { aoAmount = v; };
   // redraw the shadow map only when a floor or roof moved or was hidden (scroll page, level buttons) or FX says so
-  let lastKey = '';
-  // the ambient occlusion pass is the most expensive part of a frame: it is skipped while the camera
+  let lastKey = '', shadowDue = true, settled = 0, sinceShadow = 0;
+  // prepare every shader and upload every texture up front (hidden parts too), so nothing stalls
+  // the first time a floor, the roof or a room comes into view
+  const warm = () => {
+    const hidden = [];
+    scene.traverse(o => { if (!o.visible) { hidden.push(o); o.visible = true; } });
+    try {
+      renderer.compile(scene, camera);
+      scene.traverse(o => {
+        if (!o.material) return;
+        for (const m of [].concat(o.material)) for (const k in m) {
+          const t = m[k];
+          if (t && t.isTexture && t.image && t.image.width) renderer.initTexture(t);
+        }
+      });
+    } finally { for (const o of hidden) o.visible = false; }
+  };
+  THREE.DefaultLoadingManager.onLoad = () => { warm(); FX.redraw = true; };  // the ambient occlusion pass is the most expensive part of a frame: it is skipped while the camera
   // moves (you don't see it in motion) and fades back in over about a quarter second once it stops
   let aoFade = 1;
   const lastCam = new Float32Array(16);
@@ -961,7 +982,11 @@ export function makeStage(canvas, { alpha = false } = {}) {
     TIME.value = (performance.now() / 1000) % 600;
     let key = '';
     for (const o of scene.children) for (const c of o.children) key += (c.visible ? 1 : 0) + ':' + c.position.y.toFixed(3) + ':' + c.children.length + '|';
-    if (key !== lastKey || FX.shadows) { renderer.shadowMap.needsUpdate = true; lastKey = key; FX.shadows = false; }
+    // while floors and the roof are dropping in, the key changes every frame: redraw the shadow map
+    // only every 6th frame then, and once more as soon as things settle
+    if (key !== lastKey || FX.shadows) { shadowDue = true; settled = 0; lastKey = key; FX.shadows = false; } else settled++;
+    sinceShadow++;
+    if (shadowDue && (settled >= 1 || sinceShadow >= 6)) { renderer.shadowMap.needsUpdate = true; shadowDue = false; sinceShadow = 0; }
     camera.updateMatrixWorld();
     const m = camera.matrixWorld.elements;
     let moving = false;
@@ -974,7 +999,7 @@ export function makeStage(canvas, { alpha = false } = {}) {
     gtao.blendIntensity = ao;
     return composer.render();
   };
-  return { renderer, scene, camera, fit, render, setAO };
+  return { renderer, scene, camera, fit, render, setAO, warm };
 }
 
 export function skyTexture() {
