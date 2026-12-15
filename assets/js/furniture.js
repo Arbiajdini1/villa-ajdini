@@ -144,6 +144,17 @@ export function furnish({ put, box, worldUV, colliders, LV, THREE }) {
     model('pendant', x, z, '+z', { y: drop, h: .32, cord: ceil });
   };
   const rug = (x0, z0, x1, z1, mat = 'rug') => B(mat, x0, 0, z0, x1, .012, z1);
+  // a framed painting on a wall: (wx, wz) is the centre on the wall's face, 'face' the way it looks
+  const art = (i, face, wx, wz, w, h, y0) => {
+    const d = .03, n = { '+x': [1, 0], '-x': [-1, 0], '+z': [0, 1], '-z': [0, -1] }[face];
+    const [x0, x1] = n[0] ? [Math.min(wx, wx + n[0] * d), Math.max(wx, wx + n[0] * d)] : [wx - w / 2, wx + w / 2];
+    const [z0, z1] = n[1] ? [Math.min(wz, wz + n[1] * d), Math.max(wz, wz + n[1] * d)] : [wz - w / 2, wz + w / 2];
+    B('walnut', x0, y0, z0, x1, y0 + h, z1);
+    const g = new THREE.PlaneGeometry(w - .07, h - .07);
+    g.rotateY(ROT[face]);
+    g.translate(wx + n[0] * (d + .002), F[L] + y0 + h / 2, wz + n[1] * (d + .002));
+    put(G[L], m('art' + i), g);
+  };
 
   // bathroom fixtures, backs against a wall
   const toilet = (r, face) => {
@@ -277,6 +288,11 @@ export function furnish({ put, box, worldUV, colliders, LV, THREE }) {
   B('chrome', 5.85, 1.0, 9.0, 5.865, 1.6, 9.03);
   col(5.25, 8.93, 5.85, 9.8, 2.25);
 
+  // paintings: guest bed, the living-room wall by the hall, the dining wall
+  art(3, '+x', .251, 1.555, 1.3, .7, 1.4);
+  art(0, '+x', 5.239, 4.95, 1.1, .8, 1.3);
+  art(2, '+x', 5.239, 6.34, .8, 1.0, 1.2);
+
   // entrance hall
   rug(3.95, 8.2, 4.85, 9.9, 'rug2');
   plant(4.78, 4.55, 1.3);
@@ -323,6 +339,12 @@ export function furnish({ put, box, worldUV, colliders, LV, THREE }) {
 
   // landing
   plant(4.8, 2.72, .75);
+
+  // a painting above each bed
+  art(1, '+x', .251, 1.65, 1.3, .7, 1.4);
+  art(0, '+z', 7.945, .248, 1.4, .7, 1.4);
+  art(2, '+z', 8.035, 3.891, 1.2, .8, 1.35);
+  art(3, '-z', 7.905, 10.725, 1.4, .7, 1.4);
 
   // a picture frame on each bedroom desk
   model('frame', 9.4, 3.55, '-z', { y: .76, h: .3 });

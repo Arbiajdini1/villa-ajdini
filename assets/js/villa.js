@@ -9,9 +9,9 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { furnish } from './furniture.js?v=6';
-import { landscape } from './site.js?v=6';
-import { makeCountry } from './country.js?v=6';
+import { furnish } from './furniture.js?v=7';
+import { landscape } from './site.js?v=7';
+import { makeCountry } from './country.js?v=7';
 
 export const LV = {
   g: { floor: 0.44, ceil: 3.44 },
@@ -174,11 +174,77 @@ function makeTextures() {
       }
       specks(g, s, r, 1500, '#9db08a', '#26301f', .25);
     }, 19),
+    art: [0, 1, 2, 3].map(i => tex(512, 1, (g, s, r) => painting(i, g, s, r), 101 + i)),
   };
+}
+// original abstract paintings for the walls, drawn with short semi-transparent brush strokes
+function painting(i, g, s, r) {
+  const stroke = (x, y, w, h, col, a) => { g.globalAlpha = a; g.fillStyle = col; g.save(); g.translate(x, y); g.rotate((r() - .5) * .5); g.fillRect(-w / 2, -h / 2, w, h); g.restore(); };
+  const brush = (x0, y0, x1, y1, cols, n, sz, a = .35) => { for (let k = 0; k < n; k++) stroke(x0 + r() * (x1 - x0), y0 + r() * (y1 - y0), sz * (1 + r() * 2), sz * (.3 + r() * .4), cols[k % cols.length], a * (.4 + r() * .6)); };
+  const band = (y, amp, f, ph, col, cols) => {
+    g.globalAlpha = 1; g.fillStyle = col; g.beginPath(); g.moveTo(0, s);
+    for (let x = 0; x <= s; x += 8) g.lineTo(x, y + amp * Math.sin(x / s * f + ph) + amp * .4 * Math.sin(x / s * f * 2.7 + ph * 3));
+    g.lineTo(s, s); g.closePath(); g.fill();
+    g.save(); g.clip(); brush(0, y - amp, s, s, cols, 900, 10, .25); g.restore();
+  };
+  if (i === 0) { // hills at dusk, with cypresses
+    const sky = g.createLinearGradient(0, 0, 0, s * .55); sky.addColorStop(0, '#e9c79a'); sky.addColorStop(1, '#f3e2c4');
+    g.fillStyle = sky; g.fillRect(0, 0, s, s); brush(0, 0, s, s * .5, ['#f6e7cc', '#e2b483', '#efd2a8'], 700, 14, .3);
+    band(s * .42, 18, 5, 1, '#a9a27a', ['#b9b088', '#97916b']);
+    band(s * .55, 26, 4, 2.4, '#8a8a5c', ['#9b9a6a', '#77794f', '#a39462']);
+    band(s * .7, 22, 6, .3, '#c49a5c', ['#d0a868', '#b4864c', '#c9a46e']);
+    band(s * .84, 16, 3, 4, '#6f7a4a', ['#7d8858', '#5f6a3e']);
+    for (const [x, h] of [[.68, .2], [.72, .26], [.77, .17]]) {
+      g.globalAlpha = 1; g.fillStyle = '#2f3a24'; g.beginPath(); g.ellipse(x * s, s * (.66 - h / 2), s * .018, s * h / 2, 0, 0, Math.PI * 2); g.fill();
+    }
+  } else if (i === 1) { // sea and sky colour field
+    g.fillStyle = '#c9d8dc'; g.fillRect(0, 0, s, s * .5); brush(0, 0, s, s * .5, ['#dfe8e8', '#b9cdd3', '#e8e2d2'], 900, 16, .3);
+    g.globalAlpha = 1; g.fillStyle = '#2f6377'; g.fillRect(0, s * .5, s, s * .5); brush(0, s * .5, s, s, ['#3b7489', '#24505f', '#4d8798'], 1100, 16, .3);
+    g.globalAlpha = .6; g.fillStyle = '#f1e3c6'; g.fillRect(0, s * .485, s, s * .03);
+  } else if (i === 2) { // terracotta and ochre blocks
+    g.fillStyle = '#efe3cc'; g.fillRect(0, 0, s, s); brush(0, 0, s, s, ['#f4ead6', '#e6d7bb'], 600, 18, .3);
+    for (const [x, y, w, h, c, cs] of [[.08, .1, .5, .48, '#b4583a', ['#c0664a', '#9c4a30']], [.62, .1, .3, .3, '#d7a453', ['#e0b267', '#c99442']], [.62, .44, .3, .46, '#6d7d5a', ['#7b8b66', '#5f6e4d']], [.08, .62, .5, .28, '#d9c3a0', ['#e2cfae', '#ccb48e']]]) {
+      g.globalAlpha = 1; g.fillStyle = c; g.fillRect(x * s, y * s, w * s, h * s); brush(x * s, y * s, (x + w) * s, (y + h) * s, cs, 350, 12, .35);
+    }
+  } else { // olive branch
+    g.fillStyle = '#f2ece0'; g.fillRect(0, 0, s, s); brush(0, 0, s, s, ['#f7f2e8', '#e9e1d1'], 600, 18, .3);
+    g.globalAlpha = 1; g.strokeStyle = '#6b5a45'; g.lineWidth = 4; g.beginPath(); g.moveTo(s * .12, s * .82); g.quadraticCurveTo(s * .5, s * .35, s * .9, s * .22); g.stroke();
+    for (let k = 0; k < 22; k++) {
+      const t = .08 + k / 24, x = (1 - t) * (1 - t) * .12 + 2 * (1 - t) * t * .5 + t * t * .9, y = (1 - t) * (1 - t) * .82 + 2 * (1 - t) * t * .35 + t * t * .22;
+      const side = k % 2 ? 1 : -1, ang = -.7 + side * .9 + (r() - .5) * .3;
+      g.fillStyle = ['#7d8c5e', '#93a173', '#66764b'][k % 3]; g.globalAlpha = .9;
+      g.save(); g.translate((x + Math.cos(ang) * .035) * s, (y + Math.sin(ang) * .035) * s); g.rotate(ang); g.beginPath(); g.ellipse(0, 0, s * .05, s * .012, 0, 0, Math.PI * 2); g.fill(); g.restore();
+    }
+    for (const [x, y] of [[.42, .5], [.6, .37], [.73, .33]]) { g.globalAlpha = 1; g.fillStyle = '#2e3324'; g.beginPath(); g.ellipse(x * s, y * s + 14, 7, 9, 0, 0, Math.PI * 2); g.fill(); }
+  }
+  g.globalAlpha = 1;
 }
 
 // ---------- materials with a shared "drawing" blend ----------
 const PAPER = ['0.925', '0.910', '0.871']; // #ece8de, already in output (sRGB) space
+// shared by the water ripples and pool caustics (seconds; only advances on frames that are drawn anyway)
+const TIME = { value: 0 };
+// direction towards the sun, for the warm glow in the sky dome (set in makeStage once the HDR is read)
+const SUN_DIR = { value: new THREE.Vector3(.6, .45, .6).normalize() };
+// late-afternoon warmth along the horizon: the same tint in the sky dome and the haze
+const WARM = [1.06, .99, .92];
+const warmBand = y => .85 * (1 - THREE.MathUtils.smoothstep(y, -.05, .35));
+// pool water surface and basin (site.js: DROP = 0, water line at -0.16, pool x 24..29, z -1..11)
+const RIPPLE_GLSL = `
+  float rH(vec2 p, float t) {
+    return .5 * sin(dot(p, vec2(1.9, .7)) + t * 1.3) + .35 * sin(dot(p, vec2(-.8, 2.6)) + t * 1.7)
+         + .22 * sin(dot(p, vec2(3.7, -2.9)) + t * 2.3) + .14 * sin(dot(p, vec2(-5.3, -4.1)) + t * 2.9)
+         + .08 * sin(dot(p, vec2(8.9, 6.2)) + t * 3.7);
+  }
+  float caus(vec2 p, float t) {
+    vec2 q = p * 1.6; float c = 0.;
+    for (int i = 0; i < 3; i++) {
+      q += vec2(sin(q.y * 1.7 + t * .6), cos(q.x * 1.3 - t * .5)) * .45;
+      c += 1.0 / (1.0 + 16.0 * abs(sin(q.x) + sin(q.y)));
+      q *= 1.55;
+    }
+    return c;
+  }`;
 function makeMaterials(SK) {
   const T = makeTextures();
   // ochre: tint plaster only on the building's outer faces (x=0, x=10.48, z=0, z=10.98)
@@ -202,6 +268,39 @@ function makeMaterials(SK) {
     return m;
   };
   const std = o => patch(new THREE.MeshStandardMaterial({ roughness: .9, metalness: 0, ...o }));
+  // extra shader code on top of patch(): fn(shader) runs after the drawing blend is added
+  // (each gets its own program cache key: three tells shaders apart by the callback's source text, which is shared)
+  const more = (m, key, fn) => { const base = m.onBeforeCompile; m.onBeforeCompile = s => { base(s); fn(s); }; m.customProgramCacheKey = () => key; return m; };
+  const worldPos = s => {
+    s.vertexShader = 'varying vec3 vWPos;\n' + s.vertexShader.replace('#include <begin_vertex>',
+      '#include <begin_vertex>\n vWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    s.fragmentShader = 'varying vec3 vWPos;\nuniform float uTime;\n' + RIPPLE_GLSL + '\n' + s.fragmentShader;
+    s.uniforms.uTime = TIME;
+  };
+  // water: rippling surface, sky reflection strong at grazing angles and clear looking straight down
+  const water = more(patch(new THREE.MeshStandardMaterial({ color: '#1f8fae', roughness: .04, metalness: 0, transparent: true, depthWrite: false, envMapIntensity: 1.5 })), 'water', s => {
+    worldPos(s);
+    s.fragmentShader = s.fragmentShader
+      .replace('#include <normal_fragment_maps>', `
+        { vec2 p = vWPos.xz * 1.3; float e = .04, t = uTime;
+          float h0 = rH(p, t), hx = rH(p + vec2(e, 0.), t), hz = rH(p + vec2(0., e), t);
+          vec3 nW = normalize(vec3(-(hx - h0) / e * .045, 1.0, -(hz - h0) / e * .045));
+          normal = normalize((viewMatrix * vec4(nW, 0.0)).xyz); }`)
+      .replace('#include <dithering_fragment>', `#include <dithering_fragment>
+        { float fr = pow(1.0 - clamp(dot(normalize(vViewPosition), normal), 0., 1.), 4.0);
+          gl_FragColor.a = mix(.42, .96, fr); }`);
+  });
+  // pool basin: deeper water tints the tiles bluer, and the rippling surface throws light patterns on them
+  const poolTile = more(std(pbr('marble_mosaic_tiles', .9, { color: '#9ad6e6', roughness: .6 })), 'poolTile', s => {
+    worldPos(s);
+    s.fragmentShader = s.fragmentShader
+      .replace('#include <map_fragment>', `#include <map_fragment>
+        float under = step(vWPos.y, -.16);
+        float dep = clamp((-.16 - vWPos.y) / 2.2, 0., 1.);
+        diffuseColor.rgb *= mix(vec3(1.0), mix(vec3(.62, .86, .93), vec3(.32, .66, .82), dep), under);`)
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        totalEmissiveRadiance += under * vec3(.85, 1.0, .95) * .25 * (1.0 - .5 * dep) * pow(caus(vWPos.xz + vec2(vWPos.y * .3), uTime), 1.6);`);
+  });
   // cut-out leaf photos (ambientCG, CC0): colour + mask, lit from both sides
   const leafTex = (n, srgb) => { const t = TL.load(`assets/tex/garden/${n}.jpg`); t.anisotropy = 4; if (srgb) t.colorSpace = THREE.SRGBColorSpace; return t; };
   const leafy = (n, o) => std({ map: leafTex(n, true), alphaMap: leafTex(n + '_a'), alphaTest: .45, side: THREE.DoubleSide, roughness: .75, ...o });
@@ -236,6 +335,9 @@ function makeMaterials(SK) {
     chrome: std({ color: '#cfd4d7', roughness: .2, metalness: .9 }),
     black: std({ color: '#1e1e20', roughness: .35 }),
     mirror: std({ color: '#cbd6dc', roughness: .04, metalness: .95 }),
+    // sheer linen curtains and the paintings on the walls
+    curtain: std({ ...pbr('rough_linen', .5, { color: '#f6f1e7', normal: .6 }), side: THREE.DoubleSide }),
+    ...Object.fromEntries(T.art.map((t, i) => ['art' + i, std({ map: t, roughness: .85 })])),
     rug: std(pbr('rough_linen', .35, { color: '#b06a4a' })),
     rug2: std(pbr('rough_linen', .35, { color: '#d8c6a2' })),
     plant: std({ color: '#587540' }),
@@ -243,8 +345,8 @@ function makeMaterials(SK) {
     soil: std({ color: '#3b2c20' }),
     // garden
     deck: std(pbr('wood_floor_deck', 2.2, { color: '#f4ebe0' })),
-    tile: std(pbr('marble_mosaic_tiles', .9, { color: '#4fb6d6', roughness: .6 })),
-    water: patch(new THREE.MeshStandardMaterial({ color: '#2f9cbc', roughness: .02, metalness: .1, transparent: true, opacity: .72, depthWrite: false, envMapIntensity: 1.6 })),
+    tile: poolTile,
+    water,
     lavender: std({ color: '#8a72b8' }),
     olive: std({ color: '#8b9a72' }),
     canvas: std({ color: '#f3eee4', side: THREE.DoubleSide }),
@@ -366,6 +468,26 @@ export function buildVilla() {
       } else {
         if (len > 1.4) along('frame', (o.a + o.b) / 2 - f / 2, (o.a + o.b) / 2 + f / 2, yS, yH, .08);
         along('glass', o.a, o.b, yS, yH, .02, true);
+      }
+      // floor-length glass gets sheer linen curtains, drawn back to both sides, on a slim iron rod
+      if (o.sill === 0) {
+        const inward = o.lo < 1 ? 1 : -1, wallFace = o.lo < 1 ? o.hi : o.lo;
+        const c = wallFace + inward * .09;
+        const panel = (s0, s1) => {
+          const w = s1 - s0, n = Math.max(8, Math.round(w / .02));
+          const g = new THREE.PlaneGeometry(w, yH + .02 - (floor + .02), n, 1);
+          const p = g.attributes.position;
+          for (let k = 0; k < p.count; k++) p.setZ(k, .03 * Math.sin((p.getX(k) + w / 2) / w * Math.PI * 2 * Math.round(w / .13)));
+          g.computeVertexNormals();
+          if (o.ax === 'z') g.rotateY(Math.PI / 2);
+          const sm = (s0 + s1) / 2, ym = (yH + .02 + floor + .02) / 2;
+          g.translate(o.ax === 'x' ? sm : c, ym, o.ax === 'x' ? c : sm);
+          put(grp, 'curtain', worldUV(g));
+        };
+        panel(o.a - .16, o.a + .34); panel(o.b - .34, o.b + .16);
+        const rodY = yH + .07;
+        o.ax === 'x' ? solid(grp, 'iron', o.a - .25, rodY, c - .012, o.b + .25, rodY + .024, c + .012, false)
+          : solid(grp, 'iron', c - .012, rodY, o.a - .25, c + .012, rodY + .024, o.b + .25, false);
       }
     }
   }
@@ -530,7 +652,7 @@ export function buildVilla() {
     if (mat === 'glass') mesh.renderOrder = 2;
     groups[grp].add(mesh);
     if (w) walk.push(mesh);
-    if (!['glass', 'grass', 'paving', 'cap', 'leaf', 'bark', 'iron', 'shutter', 'rcap', 'fan', 'plant', 'pot', 'soil', 'shade', 'chrome', 'brass', 'ceramic', 'rug', 'rug2', 'linen', 'duvet', 'throw', 'black', 'mirror', 'deck', 'tile', 'water', 'lavender', 'olive', 'canvas', 'cyLeaf', 'cyCore', 'olLeaf', 'blade', 'lavLeaf', 'lavFlower', 'barkT'].includes(mat)) {
+    if (!['glass', 'grass', 'paving', 'cap', 'leaf', 'bark', 'iron', 'shutter', 'rcap', 'fan', 'plant', 'pot', 'soil', 'shade', 'chrome', 'brass', 'ceramic', 'rug', 'rug2', 'linen', 'duvet', 'throw', 'black', 'mirror', 'deck', 'tile', 'water', 'lavender', 'olive', 'canvas', 'cyLeaf', 'cyCore', 'olLeaf', 'blade', 'lavLeaf', 'lavFlower', 'barkT', 'curtain'].includes(mat) && !mat.startsWith('art')) {
       groups[grp].add(new THREE.LineSegments(new THREE.EdgesGeometry(geo, 30), EDGE));
     }
   }
@@ -612,13 +734,19 @@ export function buildVilla() {
     const skyTex = TL.load('assets/tex/sky.jpg');
     skyTex.generateMipmaps = false; skyTex.minFilter = THREE.LinearFilter;
     const dome = new THREE.Mesh(new THREE.SphereGeometry(240, 48, 24), new THREE.ShaderMaterial({
-      uniforms: { map: { value: skyTex }, uSketch: SK },
+      uniforms: { map: { value: skyTex }, uSketch: SK, uSun: SUN_DIR },
       vertexShader: 'varying vec3 vD; void main(){ vD = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-      fragmentShader: `uniform sampler2D map; uniform float uSketch; varying vec3 vD;
+      // late afternoon: a warm band along the horizon (matched by the haze) and a soft glow around the sun
+      fragmentShader: `uniform sampler2D map; uniform float uSketch; uniform vec3 uSun; varying vec3 vD;
         void main(){
           vec3 d = normalize(vD);
           vec2 uv = vec2(atan(d.z, d.x) * 0.1591549 + 0.5, max(asin(clamp(d.y, -1.0, 1.0)) * 0.3183099 + 0.5, 0.503));
-          gl_FragColor = vec4(mix(texture2D(map, uv).rgb, vec3(${PAPER.join(',')}), uSketch), 0.0);
+          vec3 c = texture2D(map, uv).rgb;
+          float band = .85 * (1.0 - smoothstep(-.05, .35, d.y));
+          c *= mix(vec3(1.0), vec3(${WARM.join(',')}), band);
+          float s = max(dot(d, uSun), 0.0);
+          c += vec3(1.0, .78, .5) * (.07 * pow(s, 8.0) + .14 * pow(s, 90.0));
+          gl_FragColor = vec4(mix(c, vec3(${PAPER.join(',')}), uSketch), 0.0);
         }`,
       side: THREE.BackSide, depthWrite: false, fog: false, toneMapped: false,
     }));
@@ -666,10 +794,10 @@ export function makeStage(canvas, { alpha = false } = {}) {
   const scene = new THREE.Scene();
   const hemi = new THREE.HemisphereLight('#e4eef7', '#e6dccb', 1.4);
   // light bouncing up off floors and paving onto ceilings and eaves (cheap stand-in for global illumination)
-  const bounce = new THREE.DirectionalLight('#f3e4cc', .75);
+  const bounce = new THREE.DirectionalLight('#f5dcbc', .75);
   bounce.position.set(.3, -1, .2);
   scene.add(hemi, bounce);
-  const sun = new THREE.DirectionalLight('#fff2dc', 3.2);
+  const sun = new THREE.DirectionalLight('#ffd8a8', 3.5);
   // image-based light from the sky photo; the sun is moved to where the photo's sun is
   new RGBELoader().load('assets/tex/sky_1k.hdr', hdr => {
     const pm = new THREE.PMREMGenerator(renderer);
@@ -681,8 +809,10 @@ export function makeStage(canvas, { alpha = false } = {}) {
     let best = -1, bi = 0;
     for (let i = 0; i < width * height; i++) { const g = val(data[i * 4 + 1]); if (g > best) { best = g; bi = i; } }
     const u = (bi % width + .5) / width, v = 1 - (Math.floor(bi / width) + .5) / height;
-    const phi = (u - .5) * Math.PI * 2, lat = Math.min(.95, Math.max(.6, (v - .5) * Math.PI));
-    sun.position.set(Math.cos(phi) * Math.cos(lat), Math.sin(lat), Math.sin(phi) * Math.cos(lat)).multiplyScalar(36).add(sun.target.position);
+    // same compass direction as the photo's sun, but lower: late afternoon, long warm shadows
+    const phi = (u - .5) * Math.PI * 2, lat = .5;
+    SUN_DIR.value.set(Math.cos(phi) * Math.cos(lat), Math.sin(lat), Math.sin(phi) * Math.cos(lat));
+    sun.position.copy(SUN_DIR.value).multiplyScalar(40).add(sun.target.position);
     hdr.dispose(); pm.dispose();
     FX.shadows = true;
   });
@@ -691,7 +821,7 @@ export function makeStage(canvas, { alpha = false } = {}) {
   sun.target.position.set(13, 0, 2);
   sun.castShadow = true;
   sun.shadow.mapSize.setScalar(small ? 2048 : 3072);
-  Object.assign(sun.shadow.camera, { left: -24, right: 24, top: 24, bottom: -24, near: 1, far: 80 });
+  Object.assign(sun.shadow.camera, { left: -27, right: 27, top: 27, bottom: -27, near: 1, far: 90 });
   // haze over the distance (aerial perspective), in the colour of the sky photo at the horizon,
   // so the far hills and the sea melt into the sky
   scene.fog = new THREE.FogExp2('#c9d3d8', .00026);
@@ -707,7 +837,8 @@ export function makeStage(canvas, { alpha = false } = {}) {
       const d = g.getImageData(0, 0, 256, 1).data; let r = 0, gg = 0, b = 0;
       for (let i = 0; i < d.length; i += 4) { r += d[i]; gg += d[i + 1]; b += d[i + 2]; }
       // the sky dome writes the photo's values straight out, so the fog takes them unconverted
-      const target = [r / 256 / 255, gg / 256 / 255, b / 256 / 255];
+      const band = warmBand(0);
+      const target = [r, gg, b].map((v, i) => v / 256 / 255 * (1 + (WARM[i] - 1) * band));
       fogScreen.setRGB(...target, THREE.LinearSRGBColorSpace);
       // fixed-point search for the linear colour that AgX + sRGB turn into the target
       const want = target.map(v => v <= .04045 ? v / 12.92 : Math.pow((v + .055) / 1.055, 2.4));
@@ -768,6 +899,7 @@ export function makeStage(canvas, { alpha = false } = {}) {
   let aoFade = 1;
   const lastCam = new Float32Array(16);
   const render = () => {
+    TIME.value = (performance.now() / 1000) % 600;
     let key = '';
     for (const o of scene.children) for (const c of o.children) key += (c.visible ? 1 : 0) + ':' + c.position.y.toFixed(3) + ':' + c.children.length + '|';
     if (key !== lastKey || FX.shadows) { renderer.shadowMap.needsUpdate = true; lastKey = key; FX.shadows = false; }
