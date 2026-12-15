@@ -3,7 +3,7 @@
 // One level for the villa, garden terrace, grill pavilion and pool;
 // past the pool the land falls away through an olive grove.
 
-import { makeGarden } from './garden.js?v=7';
+import { makeGarden } from './garden.js?v=8';
 
 export const PLOT = { x0: -14, x1: 86, z0: -25, z1: 35 };
 export const TOP = 19, LOW = 36, DROP = 0;
@@ -216,6 +216,13 @@ export function landscape({ put, box, flat, worldUV, colliders, THREE, R4 }) {
     inR(x, z, DECK.x0, DECK.z0, DECK.x1, DECK.z1, .1) || !inR(x, z, PLOT.x0, PLOT.z0, PLOT.x1, PLOT.z1, -.4);
   garden.lawn(-13.5, -24.5, 22, 34.5, 2.6, paved);   // around the house
   garden.lawn(22, -24.5, 86, 34.5, .5, paved);       // the grove, thinner
+  // lemon trees in terracotta pots either side of both flights of steps,
+  // and a bougainvillea climbing the blank west wall beside the front door
+  for (const [x, z] of [[2.75, 11.65], [5.95, 11.65], [11.35, 3.8], [11.35, 7.2]]) {
+    garden.lemon(x, z);
+    colliders.push({ x0: x - .34, x1: x + .34, z0: z - .34, z1: z + .34, y0: 0, y1: 2 });
+  }
+  garden.bougainvillea(.45, 2.85, 11.02, 1, 3.3);
   garden.done();
 
   // ---------------- boundary wall and gate ----------------

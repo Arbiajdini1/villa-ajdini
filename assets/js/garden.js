@@ -49,7 +49,7 @@ export function makeGarden(THREE, put, heightAt) {
   const crownN = (p, c) => p.clone().sub(c).setY((p.y - c.y) * .5).normalize().add(V(0, .35, 0)).normalize();
 
   // bark: a tapering, bending limb as a tube
-  const limb = (pts, r0, r1) => {
+  const limb = (pts, r0, r1, grp = S) => {
     const curve = new THREE.CatmullRomCurve3(pts);
     const g = new THREE.TubeGeometry(curve, Math.max(4, pts.length * 3), 1, 7, false);
     const p = g.attributes.position, n = g.attributes.normal, segs = Math.max(4, pts.length * 3);
@@ -60,7 +60,7 @@ export function makeGarden(THREE, put, heightAt) {
     // bark texture: u around the limb, v along it (in metres)
     const uv = g.attributes.uv, len = curve.getLength();
     for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * len * .9, uv.getY(i) * .5);
-    put(S, 'barkT', g);
+    put(grp, 'barkT', g);
   };
 
   // ---------- Italian cypress: a tight, tall flame of upward sprays ----------
@@ -142,6 +142,57 @@ export function makeGarden(THREE, put, heightAt) {
     }
   };
 
-  const done = () => { cyL.flush(S, 'cyLeaf'); olL.flush(S, 'olLeaf'); blades.flush(S, 'blade'); lavL.flush(S, 'lavLeaf'); lavF.flush(S, 'lavFlower'); };
-  return { cypress, olive, lavender, lawn, done };
+  // ---------- lemon tree in a terracotta pot (entrance steps, garden steps) ----------
+  const lemL = batch();
+  const lemon = (x, z, y = 0) => {
+    // a rolled-rim Tuscan pot
+    const prof = [[0, 0], [.2, 0], [.22, .04], [.29, .5], [.33, .52], [.33, .6], [.29, .61], [.27, .56], [0, .56]].map(([r, h]) => new THREE.Vector2(r, y + h));
+    const pot = new THREE.LatheGeometry(prof, 24); pot.translate(x, 0, z); put(S, 'potT', pot);
+    const top = y + .56;
+    limb([V(x, top - .1, z), V(x + .03, top + .45, z - .02), V(x - .02, top + .9, z + .02)], .035, .025);
+    const c = V(x, top + 1.25, z);
+    for (let i = 0; i < 260; i++) {
+      const d = V(rnd(-1, 1), rnd(-1, 1), rnd(-1, 1)); if (d.lengthSq() > 1) { i--; continue; }
+      const p = c.clone().add(d.clone().multiply(V(.48, .44, .48)));
+      const along = d.clone().setY(d.y * .5 + .2).normalize(); if (!isFinite(along.x)) continue;
+      const len = rnd(.2, .3);
+      lemL.quad(p, along, perp(along), len, len * 1.1, [0, .06, 1, .94], crownN(p, c), false);
+    }
+    // lemons hanging on the outside of the crown
+    for (let i = 0; i < 14; i++) {
+      const a = rnd(0, Math.PI * 2), e = rnd(-.6, .4);
+      const f = new THREE.SphereGeometry(.045, 8, 6); f.scale(1, 1.25, 1);
+      f.translate(c.x + Math.cos(a) * Math.cos(e) * .46, c.y + Math.sin(e) * .4, c.z + Math.sin(a) * Math.cos(e) * .46);
+      put(S, 'lemon', f);
+    }
+  };
+
+  // ---------- bougainvillea climbing a wall: green leaves and magenta bracts ----------
+  // (x0..x1 along the wall at a fixed z, facing +z or -z: dir)
+  const bougL = batch(), bougF = batch();
+  const bougainvillea = (x0, x1, z, dir, top) => {
+    const xm = (x0 + x1) / 2;
+    // a few woody stems climbing from the ground and fanning out under the top
+    for (let k = 0; k < 4; k++) {
+      const xe = x0 + (x1 - x0) * (k + .5) / 4;
+      limb([V(xm + rnd(-.2, .2), -.05, z + dir * .1), V(xm + (xe - xm) * .3, top * .45, z + dir * .07), V(xe, top * .85, z + dir * .06), V(xe + rnd(-.4, .4), top, z + dir * .06)], .04, .015, 'ground');
+    }
+    const n = 2600, nW = V(0, 0, dir);
+    for (let i = 0; i < n; i++) {
+      // fuller near the top, draping down at the sides, a narrow stem cluster at the bottom
+      const t = Math.pow(rnd(), .6), y = top * (1 - t * .95);
+      const spread = (x1 - x0) / 2 * Math.min(1, .25 + (y / top) * 1.1);
+      const x = xm + rnd(-1, 1) * spread;
+      const p = V(x, y, z + dir * rnd(.04, .3));
+      const along = V(rnd(-1, 1), rnd(-.9, .4), dir * rnd(.2, .8)).normalize();
+      const len = rnd(.16, .26), n2 = nW.clone().add(V(0, .4, 0)).normalize();
+      (rnd() < .55 ? bougF : bougL).quad(p, along, perp(along), len, len * 1.1, [0, .06, 1, .94], n2, false);
+    }
+  };
+
+  const done = () => {
+    cyL.flush(S, 'cyLeaf'); olL.flush(S, 'olLeaf'); blades.flush(S, 'blade'); lavL.flush(S, 'lavLeaf'); lavF.flush(S, 'lavFlower');
+    lemL.flush(S, 'lemLeaf'); bougL.flush('ground', 'lemLeaf'); bougF.flush('ground', 'bougFlower');
+  };
+  return { cypress, olive, lavender, lawn, lemon, bougainvillea, done };
 }

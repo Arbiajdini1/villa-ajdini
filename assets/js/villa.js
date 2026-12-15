@@ -9,9 +9,9 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { furnish } from './furniture.js?v=7';
-import { landscape } from './site.js?v=7';
-import { makeCountry } from './country.js?v=7';
+import { furnish } from './furniture.js?v=8';
+import { landscape } from './site.js?v=8';
+import { makeCountry } from './country.js?v=8';
 
 export const LV = {
   g: { floor: 0.44, ceil: 3.44 },
@@ -258,10 +258,23 @@ function makeMaterials(SK) {
       if (ochre) {
         s.vertexShader = 'varying vec3 vWP;\n' + s.vertexShader.replace('#include <begin_vertex>',
           '#include <begin_vertex>\n vWP = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+        // lime plaster: the photo's trowel marks and mottling, plain lime wash inside, warm ochre outside,
+        // with weathering outside: damp at the base, soft blotches, faint streaks under the cornice and the band
         fs = 'varying vec3 vWP;\n' + fs.replace('#include <map_fragment>',
-          `#include <map_fragment>
+          `vec3 rel = texture2D(map, vMapUv).rgb / vec3(.2604, .1888, .0745);
            float ext = clamp(step(vWP.x, .01) + step(10.47, vWP.x) + step(vWP.z, .01) + step(10.965, vWP.z), 0., 1.);
-           diffuseColor.rgb *= mix(vec3(1.0), vec3(.94, .63, .36), ext);`);
+           float lum = dot(rel, vec3(.299, .587, .114));
+           vec3 inside = vec3(mix(1.0, lum, .18));
+           vec3 outside = pow(max(rel, vec3(0.)), vec3(.8)) * vec3(.94, .63, .36);
+           float along = vWP.x + vWP.z;
+           float blot = sin(along * 1.3 + vWP.y * .7) * sin(along * .37 - vWP.y * 1.9 + 1.7);
+           outside *= 1.06 + .07 * blot;
+           outside *= 1.0 - .2 * (1.0 - smoothstep(.44, 1.25, vWP.y));
+           float d1 = 6.52 - vWP.y, d2 = 3.38 - vWP.y;
+           float fade = max(step(0., d1) * (1. - smoothstep(0., 1.6, d1)), step(0., d2) * (1. - smoothstep(0., 1.1, d2)));
+           float col = fract(sin(floor(along * 11.0) * 91.7) * 43758.5) * (.6 + .4 * sin(along * 47.0));
+           outside *= 1.0 - fade * (.05 + .1 * smoothstep(.55, 1.0, col));
+           diffuseColor.rgb *= mix(inside, outside, ext);`);
       }
       s.fragmentShader = fs;
     };
@@ -313,8 +326,10 @@ function makeMaterials(SK) {
     lavFlower: leafy('grassblade', { color: '#8f6ad8', map: null, emissive: '#2c1a52', alphaTest: .3 }),
     barkT: std({ map: photo('garden/bark', 1, true), normalMap: photo('garden/bark_n', 1), normalScale: new THREE.Vector2(1.2, 1.2), roughness: .95, color: '#b4aa9c' }),
     // smooth lime stucco: colour only, with the photo's fine bumps and roughness
-    plaster: patch(new THREE.MeshStandardMaterial({ ...pbr('white_plaster_02', 2.5, { normal: .35 }), map: null, aoMap: null, color: '#f3ede2' }), true),
-    trim: std({ color: '#f1e6d2', roughness: .8 }),
+    // hand-troweled Tuscan lime plaster (Poly Haven yellow_plaster, CC0); colour handled in the shader above
+    plaster: patch(new THREE.MeshStandardMaterial({ ...pbr('yellow_plaster', 2.2, { normal: .9 }), aoMap: null, color: '#f3ede2' }), true),
+    // pale carved stone for window surrounds, sills, the floor band and the cornice
+    trim: std(pbr('marble_01', 1.4, { color: '#f0e5cf', roughness: .75, normal: .8 })),
     shutter: std({ map: T.shutter, roughness: .7 }),
     iron: std({ color: '#2a2522', roughness: .45, metalness: .6 }),
     rcap: std({ color: '#9a4428', roughness: .7 }),
@@ -350,8 +365,15 @@ function makeMaterials(SK) {
     lavender: std({ color: '#8a72b8' }),
     olive: std({ color: '#8b9a72' }),
     canvas: std({ color: '#f3eee4', side: THREE.DoubleSide }),
-    stone: std(pbr('sandstone_blocks_08', 2, { color: '#efe2c8' })),
-    plinth: std(pbr('sandstone_blocks_08', 1.6, { color: '#d9cbb0' })),
+    // cut-stone blocks with real joints (Poly Haven medieval_blocks_05, CC0) for the corners, pilasters and base
+    stone: std(pbr('medieval_blocks_05', 2.9, { color: '#f7eedc' })),
+    plinth: std(pbr('medieval_blocks_05', 2.3, { color: '#ddcdb0' })),
+    // decor: terracotta pots, lemon trees, bougainvillea, wall lanterns
+    potT: std({ color: '#b9643c', roughness: .85, normalMap: photo('yellow_plaster_n', .6), normalScale: new THREE.Vector2(.6, .6) }),
+    lemon: std({ color: '#f0c72c', roughness: .45 }),
+    lemLeaf: leafy('olive', { color: '#5d7f39' }),
+    bougFlower: leafy('olive', { color: '#d23a8c', map: null, emissive: '#3c0a26', alphaTest: .4 }),
+    lampGlass: std({ color: '#fff4dc', emissive: '#ffcf8a', emissiveIntensity: .45, roughness: .25 }),
     trav: std(pbr('marble_01', 2.4, { color: '#fbf3e6', roughness: .55 })),
     wood: std(pbr('wood_floor', 2, { roughness: .8 })),
     roof: std(pbr('clay_roof_tiles_02', 2.4, { side: THREE.DoubleSide })),
@@ -567,6 +589,43 @@ export function buildVilla() {
   band(.1, 3.38, 3.46);
   band(.09, 6.6, 6.69);
   put('first', 'trim', box(-.12, 6.52, -.12, 10.6, 6.6, 11.1));
+  // carved stone corbels under the eaves, every half metre (Tuscan modiglioni); none in front of the south bay crown
+  {
+    const corbel = (u, side) => {
+      // side: 'n' (z<0), 's' (z>11), 'w' (x<0), 'e' (x>10.5); two stacked blocks, the upper one longer
+      for (const [d0, d1, y0, y1] of [[.14, .3, 6.82, 6.9], [.14, .23, 6.75, 6.82]]) {
+        const g = side === 'n' ? box(u - .04, y0, -d1, u + .04, y1, -d0)
+          : side === 's' ? box(u - .04, y0, 10.98 + d0, u + .04, y1, 10.98 + d1)
+          : side === 'w' ? box(-d1, y0, u - .04, -d0, y1, u + .04)
+          : box(10.48 + d0, y0, u - .04, 10.48 + d1, y1, u + .04);
+        put('first', 'trim', g);
+      }
+    };
+    for (let u = .25; u < 10.3; u += .5) { corbel(u, 'n'); corbel(u, 's'); }
+    for (let u = .25; u < 10.8; u += .5) { corbel(u, 'w'); if (u < 3.95 || u > 7.05) corbel(u, 'e'); }
+  }
+  // wrought-iron wall lanterns either side of the front door and on the stone pilasters of the south bay
+  {
+    // (cx, cz) on the wall face, n = outward direction [nx, nz], y = height of the bracket arm
+    const lantern = (cx, cz, [nx, nz], y) => {
+      const P = (u, d) => [cx + (nz ? u : 0) + nx * d, cz + (nx ? u : 0) + nz * d];
+      const B = (mat, u0, u1, d0, d1, y0, y1) => {
+        const [ax, az] = P(u0, d0), [bx, bz] = P(u1, d1);
+        put('ground', mat, box(Math.min(ax, bx), y0, Math.min(az, bz), Math.max(ax, bx), y1, Math.max(az, bz)));
+      };
+      B('iron', -.05, .05, 0, .02, y - .12, y + .04);            // wall plate
+      B('iron', -.01, .01, 0, .24, y - .01, y + .01);            // arm
+      B('iron', -.01, .01, .23, .25, y - .06, y);                // hook
+      const c = .24, top = y - .06, bot = top - .32;
+      B('iron', -.09, .09, c - .09, c + .09, top - .03, top);    // cap
+      B('iron', -.05, .05, c - .05, c + .05, top, top + .02);
+      B('iron', -.08, .08, c - .08, c + .08, bot, bot + .03);    // base
+      for (const [a, b] of [[-.075, -.06], [.06, .075]]) for (const [e, f] of [[-.075, -.06], [.06, .075]]) B('iron', a, b, c + e, c + f, bot, top - .03);
+      B('lampGlass', -.06, .06, c - .06, c + .06, bot + .03, top - .03);
+    };
+    lantern(3.4, 10.979, [0, 1], 2.5); lantern(5.38, 10.979, [0, 1], 2.5);
+    lantern(10.93, 4.317, [1, 0], 2.55); lantern(10.93, 6.663, [1, 0], 2.55);
+  }
 
   // arched stone portal round the front door (west front)
   {
@@ -647,12 +706,12 @@ export function buildVilla() {
     const mesh = new THREE.Mesh(geo, M[mat]);
     mesh.castShadow = !['glass', 'grass', 'paving', 'cap', 'water', 'deck', 'blade', 'lavFlower'].includes(mat);
     if (mat === 'water') mesh.renderOrder = 1;
-    if (['cyLeaf', 'olLeaf', 'blade', 'lavLeaf', 'lavFlower'].includes(mat)) mesh.userData.noAO = true;
+    if (['cyLeaf', 'olLeaf', 'blade', 'lavLeaf', 'lavFlower', 'lemLeaf', 'bougFlower'].includes(mat)) mesh.userData.noAO = true;
     mesh.receiveShadow = mat !== 'cap';
     if (mat === 'glass') mesh.renderOrder = 2;
     groups[grp].add(mesh);
     if (w) walk.push(mesh);
-    if (!['glass', 'grass', 'paving', 'cap', 'leaf', 'bark', 'iron', 'shutter', 'rcap', 'fan', 'plant', 'pot', 'soil', 'shade', 'chrome', 'brass', 'ceramic', 'rug', 'rug2', 'linen', 'duvet', 'throw', 'black', 'mirror', 'deck', 'tile', 'water', 'lavender', 'olive', 'canvas', 'cyLeaf', 'cyCore', 'olLeaf', 'blade', 'lavLeaf', 'lavFlower', 'barkT', 'curtain'].includes(mat) && !mat.startsWith('art')) {
+    if (!['glass', 'grass', 'paving', 'cap', 'leaf', 'bark', 'iron', 'shutter', 'rcap', 'fan', 'plant', 'pot', 'soil', 'shade', 'chrome', 'brass', 'ceramic', 'rug', 'rug2', 'linen', 'duvet', 'throw', 'black', 'mirror', 'deck', 'tile', 'water', 'lavender', 'olive', 'canvas', 'cyLeaf', 'cyCore', 'olLeaf', 'blade', 'lavLeaf', 'lavFlower', 'barkT', 'curtain', 'potT', 'lemon', 'lemLeaf', 'bougFlower', 'lampGlass'].includes(mat) && !mat.startsWith('art')) {
       groups[grp].add(new THREE.LineSegments(new THREE.EdgesGeometry(geo, 30), EDGE));
     }
   }
