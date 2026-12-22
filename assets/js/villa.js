@@ -9,9 +9,9 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { furnish } from './furniture.js?v=12';
-import { landscape } from './site.js?v=12';
-import { makeCountry } from './country.js?v=12';
+import { furnish } from './furniture.js?v=13';
+import { landscape } from './site.js?v=13';
+import { makeCountry } from './country.js?v=13';
 
 export const LV = {
   g: { floor: 0.44, ceil: 3.44 },
@@ -1019,7 +1019,7 @@ export function makeStage(canvas, { alpha = false } = {}) {
   // up by itself, so the picture doesn't flicker between two looks
   const LEVELS = [{ px: 1, grass: 1, ao: true }, { px: .85, grass: .7, ao: true }, { px: .7, grass: .4, ao: false }, { px: .55, grass: 0, ao: false }];
   let stillN = 0, stillSum = 0, lastCall = 0, heavyAO = false, skip = false, resized = true;
-  let level = 0, locked = false, times = [], lastDraw = 0, firstMid = 0, calmFrom = performance.now() + 2500;
+  let slow = 0, level = 0, locked = false, times = [], lastDraw = 0, firstMid = 0, calmFrom = performance.now() + 2500;
   const setLevel = n => { level = n; FX.grass = LEVELS[n].grass; FX.redraw = true; times = []; calmFrom = performance.now() + 700; };
   const watch = now => {
     const gap = now - lastDraw; lastDraw = now;
@@ -1027,7 +1027,9 @@ export function makeStage(canvas, { alpha = false } = {}) {
     times.push(gap);
     if (times.length < 45) return;
     const mid = times.slice().sort((a, b) => a - b)[22]; times = [];
-    if (mid < 24) return;                                                  // 42+ frames a second: fine
+    if (mid < 24) { slow = 0; return; }
+    if (++slow < 2) return;                                                // one bad stretch can be a hiccup
+    slow = 0;
     if (level === 0) firstMid = mid;
     if (level < LEVELS.length - 1) return setLevel(level + 1);
     locked = true;
@@ -1036,7 +1038,8 @@ export function makeStage(canvas, { alpha = false } = {}) {
   const fit = () => {
     const w = canvas.clientWidth, h = canvas.clientHeight;
     const pr = Math.round(Math.min(devicePixelRatio, small ? 1.25 : 1.5, Math.sqrt(BUDGET / Math.max(1, w * h))) * LEVELS[level].px * 20) / 20;
-    if (pr !== renderer.getPixelRatio() || canvas.width !== Math.round(w * pr) || canvas.height !== Math.round(h * pr)) {
+    // three.js rounds the canvas size down: compare the same way, or it is rebuilt on every single frame
+    if (pr !== renderer.getPixelRatio() || canvas.width !== Math.floor(w * pr) || canvas.height !== Math.floor(h * pr)) {
       resized = true;
       renderer.setPixelRatio(pr);
       renderer.setSize(w, h, false);
@@ -1085,6 +1088,8 @@ export function makeStage(canvas, { alpha = false } = {}) {
     aoFade = moving ? 0 : Math.min(1, aoFade + .07);
     const ao = LEVELS[level].ao && !heavyAO ? aoAmount * aoFade * aoFade : 0;
     const now = performance.now();
+    // after a pause the graphics card needs a moment to speed up again: don't mistake that for a slow device
+    if (now - lastCall > 700) { calmFrom = Math.max(calmFrom, now + 3500); times = []; slow = 0; }
     if (moving) { watch(now); stillN = stillSum = 0; }
     else {
       times = []; lastDraw = 0;

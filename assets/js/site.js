@@ -3,7 +3,7 @@
 // One level for the villa, garden terrace, grill pavilion and pool;
 // past the pool the land falls away through an olive grove.
 
-import { makeGarden } from './garden.js?v=12';
+import { makeGarden } from './garden.js?v=13';
 
 export const PLOT = { x0: -14, x1: 86, z0: -25, z1: 35 };
 export const TOP = 19, LOW = 36, DROP = 0;

@@ -1,6 +1,6 @@
 // Scroll-driven walk: the plan drawing becomes the house, then the camera walks in.
 import * as THREE from 'three';
-import { buildVilla, makeStage, ROOMS, FX } from './villa.js?v=12';
+import { buildVilla, makeStage, ROOMS, FX } from './villa.js?v=13';
 
 const $ = id => document.getElementById(id);
 
