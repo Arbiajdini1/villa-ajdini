@@ -3,7 +3,7 @@
 // a few hamlets. Built to be cheap: one terrain mesh whose fields are painted by its shader,
 // instanced trees and houses, no shadows. Same axes as villa.js: +x south, +z west.
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { heightAt } from './site.js?v=9';
+import { heightAt } from './site.js?v=10';
 
 export const SEA = -48;
 // the plot's own ground meshes cover this box (site.js); the terrain stays just under them here
@@ -117,10 +117,12 @@ export function makeCountry({ THREE, M }) {
         '#include <begin_vertex>\n vWP = (modelMatrix * vec4(transformed, 1.0)).xyz; vUp = normalize(mat3(modelMatrix) * objectNormal).y;');
       s.fragmentShader = GLSL + s.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
         float fw = smoothstep(150., 520., length(vWP.xz - vec2(${CX}., ${CZ}.)));
-        if (fw > 0.) diffuseColor.rgb = mix(diffuseColor.rgb, land(vWP, vUp), fw);`);
+        if (fw > 0.) diffuseColor.rgb = mix(diffuseColor.rgb, land(vWP, vUp), fw);`)
+        // matte soil, like the lawn in villa.js
+        .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\n material.specularColor *= .3; material.specularF90 = .15;');
     };
     const land = new THREE.Mesh(g, mat);
-    land.frustumCulled = false;
+    land.frustumCulled = false; land.renderOrder = 8;
     out.add(land);
   }
 

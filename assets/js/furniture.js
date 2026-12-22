@@ -1,4 +1,4 @@
-// Villa Lalz — furniture, placed from the furniture plans (sheets 004 / 005).
+// Villa Ajdini — furniture, placed from the furniture plans (sheets 004 / 005).
 // Same units and axes as villa.js: metres, x across the sheet, z down the sheet.
 // Every piece is built in a local frame: u runs along its back wall, v runs out
 // from the back wall towards its front ("face" = the way the front looks: +x -x +z -z).

@@ -1,4 +1,4 @@
-// Villa Lalz — 3D model built from the architect's plans (sheets 002 / 003).
+// Villa Ajdini — 3D model built from the architect's plans (sheets 002 / 003).
 // Units: metres. x runs east on the plan sheet, z runs down the sheet.
 // Origin = outer corner top-left of the plan. Ground slab top +0.44, first floor +3.69.
 import * as THREE from 'three';
@@ -9,9 +9,9 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { furnish } from './furniture.js?v=9';
-import { landscape } from './site.js?v=9';
-import { makeCountry } from './country.js?v=9';
+import { furnish } from './furniture.js?v=10';
+import { landscape } from './site.js?v=10';
+import { makeCountry } from './country.js?v=10';
 
 export const LV = {
   g: { floor: 0.44, ceil: 3.44 },
@@ -317,11 +317,53 @@ function makeMaterials(SK) {
   // cut-out leaf photos (ambientCG, CC0): colour + mask, lit from both sides
   const leafTex = (n, srgb) => { const t = TL.load(`assets/tex/garden/${n}.jpg`); t.anisotropy = 4; if (srgb) t.colorSpace = THREE.SRGBColorSpace; return t; };
   const leafy = (n, o) => std({ map: leafTex(n, true), alphaMap: leafTex(n + '_a'), alphaTest: .45, side: THREE.DoubleSide, roughness: .75, ...o });
+  // plants and soil have no glossy sheen at low angles: without this they turn white towards the sun
+  const matte = s => { s.fragmentShader = s.fragmentShader.replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\n material.specularColor *= .3; material.specularF90 = .15;'); };
+  // whole twigs on cards: shaded as one crown (no dark back faces), darker inside, sunlight glowing through
+  // when you look towards the sun, and a slow breeze. sway: metres
+  const twigs = leafTex('foliage', true), twigsA = leafTex('foliage_a');
+  const foliage = (key, o, sway) => more(std({ map: twigs, alphaMap: twigsA, alphaTest: .42, side: THREE.DoubleSide, roughness: .7, ...o }), 'foliage-' + key, s => {
+    matte(s);
+    s.uniforms.uTime = TIME; s.uniforms.uSun = SUN_DIR;
+    s.vertexShader = 'uniform float uTime; varying vec2 vFol;\n' + s.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+      vFol = vec2(length(normal), sin(position.x * 1.9 + position.y * 2.7) * sin(position.z * 2.3 - position.y * 1.1));
+      { float tip = fract(uv.y * 2.0), g = sin(uTime * .9 + position.x * .22 + position.z * .17) * .6 + .5;
+        transformed.x += ${sway.toFixed(3)} * (g + tip * 1.4 * sin(uTime * 2.7 + position.x * 3.1 + position.y * 2.3));
+        transformed.z += ${sway.toFixed(3)} * (.4 * g + tip * 1.2 * sin(uTime * 2.2 + position.z * 3.7 + position.y * 1.9)); }`);
+    s.fragmentShader = 'uniform vec3 uSun; varying vec2 vFol;\n' + s.fragmentShader
+      .replace('#include <map_fragment>', '#include <map_fragment>\n diffuseColor.rgb *= vFol.x * vFol.x * (1.0 + .22 * vFol.y);')
+      // small twigs in the distance would thin out as the mask blurs: keep their coverage
+      .replace('#include <alphatest_fragment>', `{ vec2 dx = dFdx(vMapUv * 1024.), dy = dFdy(vMapUv * 1024.);
+        diffuseColor.a *= 1.0 + .2 * max(0., .5 * log2(max(dot(dx, dx), dot(dy, dy)))); }\n#include <alphatest_fragment>`)
+      .replace('#include <normal_fragment_begin>', 'float faceDirection = 1.0; vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal;')
+      .replace('#include <emissivemap_fragment>', `{ float through = pow(max(dot(-normalize(vViewPosition), normalize((viewMatrix * vec4(uSun, 0.)).xyz)), 0.), 3.);
+        totalEmissiveRadiance += diffuseColor.rgb * vec3(1.15, 1.05, .45) * through * .55; }`);
+  });
+  // the lawn round the viewer (garden.js): each tuft finds its place on the ground in the vertex shader
+  const grassBlades = ({ mask, centre, plot, SIDE }) => more(std({ color: '#ffffff', side: THREE.DoubleSide, roughness: .85 }), 'blades', s => {
+    matte(s);
+    Object.assign(s.uniforms, { uTime: TIME, uMask: { value: mask }, uC: centre });
+    s.vertexShader = 'attribute vec4 aOff; uniform float uTime; uniform sampler2D uMask; uniform vec2 uC; varying vec3 vBl;\n' + s.vertexShader.replace('#include <begin_vertex>', `
+      vec2 at = mod(aOff.xy - uC, ${SIDE.toFixed(1)}) - ${(SIDE / 2).toFixed(1)} + uC;
+      vec2 mUv = (at - vec2(${plot.x0.toFixed(1)}, ${plot.z0.toFixed(1)})) / vec2(${(plot.x1 - plot.x0).toFixed(1)}, ${(plot.z1 - plot.z0).toFixed(1)});
+      float on = step(.6, textureLod(uMask, mUv, 0.).r) * step(0., min(mUv.x, mUv.y)) * step(max(mUv.x, mUv.y), 1.);
+      float patchy = .5 + .5 * sin(at.x * .9 + 1.7 * sin(at.y * .53)) * sin(at.y * .8 + 1.3 * sin(at.x * .41));
+      float sz = on * aOff.w * (.75 + .5 * patchy) * (1. - smoothstep(${(SIDE * .36).toFixed(2)}, ${(SIDE * .5).toFixed(2)}, distance(at, uC)));
+      float ca = cos(aOff.z), sa = sin(aOff.z);
+      vec3 transformed = vec3(position.x * ca - position.z * sa, position.y, position.x * sa + position.z * ca) * vec3(mix(.6, 1., sz), sz, mix(.6, 1., sz)) * step(.05, sz);
+      transformed.xz += uv.y * uv.y * .018 * vec2(sin(uTime * 1.8 + at.x * .9 + at.y * .5), cos(uTime * 1.5 + at.y * .8));
+      float gx = at.x - 36., gk = clamp(gx / 10., 0., 1.);
+      transformed += vec3(at.x, gx > 0. ? -gx * .1 + gk * (.35 * sin(at.y * .11) + .25 * sin(at.x * .09 + 1.) - .25) : 0., at.y);
+      vBl = vec3(uv.y, patchy, fract(aOff.z * 7.3 + uv.x * 3.1));`);
+    s.fragmentShader = 'varying vec3 vBl;\n' + s.fragmentShader
+      .replace('#include <map_fragment>', 'diffuseColor.rgb = vec3(.112, .15, .042) * mix(.6, 1.45, vBl.x) * mix(.85, 1.2, vBl.z) * mix(vec3(1.12, 1.0, .85), vec3(.88, 1.02, .9), vBl.y);')
+      .replace('#include <normal_fragment_begin>', 'float faceDirection = 1.0; vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal;');
+  });
   return {
-    cyLeaf: leafy('cypress', { color: '#7f9468' }),
+    _grassBlades: grassBlades,
+    cyLeaf: foliage('cy', { color: '#80895a', roughness: 1, envMapIntensity: .55 }, .012),
     cyCore: std({ color: '#26331d', roughness: 1 }),
-    olLeaf: leafy('olive', { color: '#b8c4a6' }),
-    blade: leafy('grassblade', { color: '#c6d79c', alphaTest: .5 }),
+    olLeaf: foliage('ol', { color: '#b9c0a0', roughness: .9, envMapIntensity: .7 }, .035),
     lavLeaf: leafy('grassblade', { color: '#a8b8a0' }),
     lavFlower: leafy('grassblade', { color: '#8f6ad8', map: null, emissive: '#2c1a52', alphaTest: .3 }),
     barkT: std({ map: photo('garden/bark', 1, true), normalMap: photo('garden/bark_n', 1), normalScale: new THREE.Vector2(1.2, 1.2), roughness: .95, color: '#b4aa9c' }),
@@ -371,13 +413,21 @@ function makeMaterials(SK) {
     // decor: terracotta pots, lemon trees, bougainvillea, wall lanterns
     potT: std({ color: '#b9643c', roughness: .85, normalMap: photo('yellow_plaster_n', .6), normalScale: new THREE.Vector2(.6, .6) }),
     lemon: std({ color: '#f0c72c', roughness: .45 }),
-    lemLeaf: leafy('olive', { color: '#5d7f39' }),
-    bougFlower: leafy('olive', { color: '#d23a8c', map: null, emissive: '#3c0a26', alphaTest: .4 }),
+    lemLeaf: foliage('lem', { color: '#a9b98a', roughness: .75, envMapIntensity: .7 }, .012),
+    bougFlower: foliage('boug', { color: '#e6a3c8', roughness: .9 }, .012),
     lampGlass: std({ color: '#fff4dc', emissive: '#ffcf8a', emissiveIntensity: .45, roughness: .25 }),
     trav: std(pbr('marble_01', 2.4, { color: '#fbf3e6', roughness: .55 })),
     wood: std(pbr('wood_floor', 2, { roughness: .8 })),
     roof: std(pbr('clay_roof_tiles_02', 2.4, { side: THREE.DoubleSide })),
-    grass: std(pbr('leafy_grass', 3.5, { color: '#a9c47a' })),
+    // soft patches of drier and lusher grass, so the lawn isn't one repeated photo
+    grass: more(std(pbr('leafy_grass', 3.5, { color: '#a9c47a' })), 'lawn', s => {
+      matte(s);
+      s.vertexShader = 'varying vec2 vGr;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vGr = position.xz;');
+      s.fragmentShader = 'varying vec2 vGr;\n' + s.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
+        { float a = .5 + .5 * sin(vGr.x * .9 + 1.7 * sin(vGr.y * .53)) * sin(vGr.y * .8 + 1.3 * sin(vGr.x * .41));
+          float b = .5 + .5 * sin(vGr.x * .17 + 2. * sin(vGr.y * .11)) * sin(vGr.y * .21 + sin(vGr.x * .13));
+          diffuseColor.rgb *= mix(vec3(1.1, 1.0, .84), vec3(.88, 1.02, .9), a) * mix(vec3(1.12, 1.02, .86), vec3(.92, 1.0, .95), b); }`);
+    }),
     paving: std(pbr('marble_01', 3, { color: '#f2e9da' })),
     frame: std({ color: '#3a322b', roughness: .5, metalness: .3 }),
     door: std(pbr('oak_veneer_01', 1.4, { color: '#a4724a', roughness: .7 })),
@@ -692,7 +742,7 @@ export function buildVilla() {
   }
 
   // the land: terraces, pool, grill pavilion, trees, boundary (site.js)
-  landscape({ put, box, flat, worldUV, colliders, THREE, R4 });
+  landscape({ put, box, flat, worldUV, colliders, THREE, R4, stage: { add: m => groups.site.add(m), grassBlades: M._grassBlades } });
 
   const models = furnish({ put, box, worldUV, colliders, LV, THREE });
 
@@ -706,6 +756,10 @@ export function buildVilla() {
     const mesh = new THREE.Mesh(geo, M[mat]);
     mesh.castShadow = !['glass', 'grass', 'paving', 'cap', 'water', 'deck', 'blade', 'lavFlower'].includes(mat);
     if (mat === 'water') mesh.renderOrder = 1;
+    // big surfaces that are mostly hidden behind the house and the trees are drawn after them
+    if (mat === 'grass') mesh.renderOrder = 6;
+    if (mat === 'paving') mesh.renderOrder = 5;
+    if (/Leaf$|^bougFlower$/.test(mat)) mesh.renderOrder = 3;
     if (['cyLeaf', 'olLeaf', 'blade', 'lavLeaf', 'lavFlower', 'lemLeaf', 'bougFlower'].includes(mat)) mesh.userData.noAO = true;
     mesh.receiveShadow = mat !== 'cap';
     if (mat === 'glass') mesh.renderOrder = 2;
@@ -794,7 +848,7 @@ export function buildVilla() {
     skyTex.generateMipmaps = false; skyTex.minFilter = THREE.LinearFilter;
     const dome = new THREE.Mesh(new THREE.SphereGeometry(240, 48, 24), new THREE.ShaderMaterial({
       uniforms: { map: { value: skyTex }, uSketch: SK, uSun: SUN_DIR },
-      vertexShader: 'varying vec3 vD; void main(){ vD = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+      vertexShader: 'varying vec3 vD; void main(){ vD = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); gl_Position.z = gl_Position.w * .999999; }',
       // late afternoon: a warm band along the horizon (matched by the haze) and a soft glow around the sun
       fragmentShader: `uniform sampler2D map; uniform float uSketch; uniform vec3 uSun; varying vec3 vD;
         void main(){
@@ -814,7 +868,7 @@ export function buildVilla() {
         }`,
       side: THREE.BackSide, depthWrite: false, fog: false, toneMapped: false,
     }));
-    dome.frustumCulled = false; dome.renderOrder = -1;
+    dome.frustumCulled = false; dome.renderOrder = 9; // last of the solid things, at the far plane: only drawn where nothing covers it
     dome.onBeforeRender = (r, s, cam) => { dome.position.copy(cam.position); dome.updateMatrixWorld(); };
     root.add(dome);
   }
@@ -957,7 +1011,7 @@ export function makeStage(canvas, { alpha = false } = {}) {
   // ao fades out for the paper drawing (v = 0) and in for the real house (v = 1)
   const setAO = v => { aoAmount = v; };
   // redraw the shadow map only when a floor or roof moved or was hidden (scroll page, level buttons) or FX says so
-  let lastKey = '', shadowDue = true, settled = 0, sinceShadow = 0;
+  let clock = performance.now(), lastKey = '', shadowDue = true, settled = 0, sinceShadow = 0;
   // prepare every shader and upload every texture up front (hidden parts too), so nothing stalls
   // the first time a floor, the roof or a room comes into view
   const warm = () => {
@@ -979,7 +1033,7 @@ export function makeStage(canvas, { alpha = false } = {}) {
   let aoFade = 1;
   const lastCam = new Float32Array(16);
   const render = () => {
-    TIME.value = (performance.now() / 1000) % 600;
+    { const t = performance.now(); TIME.value = (TIME.value + Math.min(.05, (t - clock) / 1000)) % 600; clock = t; } // never jumps after a pause
     let key = '';
     for (const o of scene.children) for (const c of o.children) key += (c.visible ? 1 : 0) + ':' + c.position.y.toFixed(3) + ':' + c.children.length + '|';
     // while floors and the roof are dropping in, the key changes every frame: redraw the shadow map

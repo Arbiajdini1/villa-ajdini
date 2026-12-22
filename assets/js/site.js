@@ -1,9 +1,9 @@
-// Villa Lalz — the land: a 6,000 m² plot (100 × 60 m) with the villa at its high end.
+// Villa Ajdini — the land: a 6,000 m² plot (100 × 60 m) with the villa at its high end.
 // Same axes as villa.js: +x is south (the garden front), +z is west (the entrance).
 // One level for the villa, garden terrace, grill pavilion and pool;
 // past the pool the land falls away through an olive grove.
 
-import { makeGarden } from './garden.js?v=9';
+import { makeGarden } from './garden.js?v=10';
 
 export const PLOT = { x0: -14, x1: 86, z0: -25, z1: 35 };
 export const TOP = 19, LOW = 36, DROP = 0;
@@ -19,9 +19,9 @@ export function heightAt(x, z) {
   return -DROP - t * .1 + k * (.35 * Math.sin(z * .11) + .25 * Math.sin(x * .09 + 1) - .25);
 }
 
-export function landscape({ put, box, flat, worldUV, colliders, THREE, R4 }) {
+export function landscape({ put, box, flat, worldUV, colliders, THREE, R4, stage }) {
   const S = 'site';
-  const garden = makeGarden(THREE, put, heightAt);
+  const garden = makeGarden(THREE, put, heightAt, stage);
   const B =(mat, x0, y0, z0, x1, y1, z1, walk = false) => put(S, mat, box(x0, y0, z0, x1, y1, z1), walk);
   const solid = (mat, x0, y0, z0, x1, y1, z1, walk = false) => { B(mat, x0, y0, z0, x1, y1, z1, walk); colliders.push({ x0, x1, z0, z1, y0, y1 }); };
   const cyl = (mat, x, y0, z, r0, r1, y1, seg = 12) => {
@@ -214,8 +214,7 @@ export function landscape({ put, box, flat, worldUV, colliders, THREE, R4 }) {
     inR(x, z, -1.8, -1.8, 12.4, 13.2) || inR(x, z, 12.4, -12.2, TOP, 14) || inR(x, z, 10.2, -12.2, 12.4, -1.8) ||
     inR(x, z, 2.6, 13.2, 6.2, PLOT.z1 + 2) || inR(x, z, TOP - .3, STAIR.z0, DECK.x0, STAIR.z1) ||
     inR(x, z, DECK.x0, DECK.z0, DECK.x1, DECK.z1, .1) || !inR(x, z, PLOT.x0, PLOT.z0, PLOT.x1, PLOT.z1, -.4);
-  garden.lawn(-13.5, -24.5, 22, 34.5, 2.6, paved);   // around the house
-  garden.lawn(22, -24.5, 86, 34.5, .5, paved);       // the grove, thinner
+  garden.lawn(PLOT, paved);
   // lemon trees in terracotta pots either side of both flights of steps,
   // and a bougainvillea climbing the blank west wall beside the front door
   for (const [x, z] of [[2.75, 11.65], [5.95, 11.65], [11.35, 3.8], [11.35, 7.2]]) {

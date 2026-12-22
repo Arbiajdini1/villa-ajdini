@@ -1,6 +1,6 @@
 // Scroll-driven walk: the plan drawing becomes the house, then the camera walks in.
 import * as THREE from 'three';
-import { buildVilla, makeStage, ROOMS, FX } from './villa.js?v=9';
+import { buildVilla, makeStage, ROOMS, FX } from './villa.js?v=10';
 
 const $ = id => document.getElementById(id);
 
@@ -19,7 +19,7 @@ requestAnimationFrame(tickLoader);
 // ---- story ----
 const CARDS = {
   ground: ['Kati përdhe', '115 m² · 10,48 × 10,98 m', 'Ndenja, ngrënia dhe kuzhina zënë gjithë anën jugore. Dhoma e miqve, banjoja, WC-ja dhe shkallët janë rreth një holli qendror.'],
-  house: ['Villa Lalz', '2 kate · kulmi në +8,29 m', 'Suva e ngrohtë okër, çati me tjegulla me katër ujëra, gurë qosheje në çdo cep, grila të gjelbra dhe ballkone hekuri.'],
+  house: ['Villa Ajdini', '2 kate · kulmi në +8,29 m', 'Suva e ngrohtë okër, çati me tjegulla me katër ujëra, gurë qosheje në çdo cep, grila të gjelbra dhe ballkone hekuri.'],
   front: ['Fasada perëndimore', 'Portal me hark · 3 shkallë · dritarja e shkallëve', 'Tri shkallë deri te dera kryesore me hark guri. Dritarja e lartë mbi të ndriçon hollin e katit të parë.'],
   entry: ['Holli i hyrjes', '1,40 × 6,54 m · 9,2 m²', 'Përpara është krahu i miqve, në të djathtë ndenja, në të majtë shkallët.'],
   living: ['Ndenja · ngrënia · kuzhina', '52 m² · 4,99 × 10,48 m', 'Një hapësirë e vetme me dyer xhami në tri anë. Erkeri prej guri në mes hapet nga kopshti.'],
@@ -74,6 +74,7 @@ goal = 40;
 const villa = buildVilla();
 scene.add(villa.root);
 warm();
+if (location.search === '?debug') window.__w = { renderer, scene, camera, render, villa, THREE };
 goal = 80;
 
 // plan labels
