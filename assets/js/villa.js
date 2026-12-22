@@ -9,9 +9,9 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { furnish } from './furniture.js?v=10';
-import { landscape } from './site.js?v=10';
-import { makeCountry } from './country.js?v=10';
+import { furnish } from './furniture.js?v=11';
+import { landscape } from './site.js?v=11';
+import { makeCountry } from './country.js?v=11';
 
 export const LV = {
   g: { floor: 0.44, ceil: 3.44 },
@@ -227,6 +227,9 @@ const TIME = { value: 0 };
 // direction towards the sun, for the warm glow in the sky dome (set in makeStage once the HDR is read)
 const SUN_DIR = { value: new THREE.Vector3(.6, .45, .6).normalize() };
 // late-afternoon warmth along the horizon: the same tint in the sky dome and the haze
+// the sky's alpha: 0 tells the output pass (still frames) not to tone-map it; on frames drawn straight to
+// the canvas it must be 1, or the page's pale background shines through and the sky turns white
+const SKY_SOLID = { value: 1 };
 const WARM = [1.06, .99, .92];
 const warmBand = y => .85 * (1 - THREE.MathUtils.smoothstep(y, -.05, .35));
 // pool water surface and basin (site.js: DROP = 0, water line at -0.16, pool x 24..29, z -1..11)
@@ -847,10 +850,10 @@ export function buildVilla() {
     const skyTex = TL.load('assets/tex/sky.jpg');
     skyTex.generateMipmaps = false; skyTex.minFilter = THREE.LinearFilter;
     const dome = new THREE.Mesh(new THREE.SphereGeometry(240, 48, 24), new THREE.ShaderMaterial({
-      uniforms: { map: { value: skyTex }, uSketch: SK, uSun: SUN_DIR },
+      uniforms: { map: { value: skyTex }, uSketch: SK, uSun: SUN_DIR, uSolid: SKY_SOLID },
       vertexShader: 'varying vec3 vD; void main(){ vD = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); gl_Position.z = gl_Position.w * .999999; }',
       // late afternoon: a warm band along the horizon (matched by the haze) and a soft glow around the sun
-      fragmentShader: `uniform sampler2D map; uniform float uSketch; uniform vec3 uSun; varying vec3 vD;
+      fragmentShader: `uniform sampler2D map; uniform float uSketch, uSolid; uniform vec3 uSun; varying vec3 vD;
         void main(){
           vec3 d = normalize(vD);
           vec2 uv = vec2(atan(d.z, d.x) * 0.1591549 + 0.5, max(asin(clamp(d.y, -1.0, 1.0)) * 0.3183099 + 0.5, 0.503));
@@ -864,7 +867,7 @@ export function buildVilla() {
           float lum = dot(c, vec3(.299, .587, .114));
           c = mix(vec3(lum), c, 1.0 + 1.1 * wash) * (1.0 - .2 * wash);
           c += vec3(1.0, .82, .58) * (.03 * pow(s, 12.0) + .1 * pow(s, 120.0));
-          gl_FragColor = vec4(mix(c, vec3(${PAPER.join(',')}), uSketch), 0.0);
+          gl_FragColor = vec4(mix(c, vec3(${PAPER.join(',')}), uSketch), uSolid);
         }`,
       side: THREE.BackSide, depthWrite: false, fog: false, toneMapped: false,
     }));
@@ -1048,8 +1051,8 @@ export function makeStage(canvas, { alpha = false } = {}) {
     aoFade = moving ? 0 : Math.min(1, aoFade + .07);
     const ao = aoAmount * aoFade * aoFade;
     // moving frames and the paper drawing go straight to the screen; still frames add the occlusion
-    if (!composer || ao <= .01) { scene.fog.color.copy(fogScreen); return renderer.render(scene, camera); }
-    scene.fog.color.copy(fogLinear);
+    if (!composer || ao <= .01) { scene.fog.color.copy(fogScreen); SKY_SOLID.value = 1; return renderer.render(scene, camera); }
+    scene.fog.color.copy(fogLinear); SKY_SOLID.value = 0;
     gtao.blendIntensity = ao;
     return composer.render();
   };
