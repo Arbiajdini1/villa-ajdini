@@ -14,7 +14,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..800&family=IBM+Plex+Mono:wght@400;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="assets/css/site.css">
+<link rel="stylesheet" href="assets/css/site.css?v=14">
 <script type="importmap">
 { "imports": {
   "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
@@ -32,7 +32,7 @@
 
 <header class="top">
   <a class="logo" href="#walk">Villa Ajdini</a>
-  <a class="pill solid" href="tour.html">Shëtit vetë</a>
+  <nav class="go" aria-label="Kryesore"><button class="pill" data-film>Luaj filmin</button><a class="pill solid" href="tour.html">Shëtit vetë</a></nav>
 </header>
 
 <section id="walk" aria-label="Shëtitje nëpër vilë duke lëvizur faqen">
@@ -64,6 +64,22 @@
     <div class="ruler" aria-hidden="true"><i id="mark"></i></div>
     <nav class="chap" id="chap" aria-label="Kapitujt"></nav>
     <div class="hint mono" id="hint">Lëviz poshtë për të hyrë</div>
+
+    <div class="film" id="film" role="dialog" aria-label="Filmi i vilës" hidden>
+      <div class="black" id="fBlack"></div>
+      <div class="cap" id="fCap"><h3 id="fT"></h3><span class="mono" id="fS"></span></div>
+      <div class="end" id="fEnd" hidden>
+        <h2>Villa <em>Ajdini</em></h2>
+        <div class="mono">Durrës · 2026</div>
+        <nav><button class="pill" id="fAgain">Luaj përsëri</button><a class="pill" href="tour.html">Shëtit vetë</a></nav>
+      </div>
+      <div class="ctl" id="fCtl">
+        <button class="pill" id="fPlay">Ndalo</button>
+        <input type="range" id="fPos" min="0" max="1000" value="0" aria-label="Pozicioni në film">
+        <button class="pill" id="fFull">Ekran i plotë</button>
+        <button class="pill" id="fX">Mbyll</button>
+      </div>
+    </div>
   </div>
 </section>
 
@@ -101,7 +117,7 @@
   <div class="mono">Villa Ajdini · model interaktiv</div>
   <h2>Shëtit vetë.</h2>
   <p>Hap modelin e plotë 3D dhe eksploro çdo dhomë me ritmin tënd, në këmbë ose nga lart.</p>
-  <a class="pill" href="tour.html">Hap shëtitjen 3D</a>
+  <nav class="two"><a class="pill" href="tour.html">Hap shëtitjen 3D</a><button class="pill" data-film>Luaj filmin</button></nav>
 </section>
 <footer class="mono">
   <span>Villa Ajdini · Durrës, Shqipëri · 2026</span>
@@ -115,7 +131,7 @@
   </div>
 </dialog>
 
-<script src="assets/js/gallery.js?v=13"></script>
-<script type="module" src="assets/js/walk.js?v=13"></script>
+<script src="assets/js/gallery.js?v=14"></script>
+<script type="module" src="assets/js/walk.js?v=14"></script>
 </body>
 </html>

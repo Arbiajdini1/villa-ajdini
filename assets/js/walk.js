@@ -1,6 +1,7 @@
 // Scroll-driven walk: the plan drawing becomes the house, then the camera walks in.
 import * as THREE from 'three';
-import { buildVilla, makeStage, ROOMS, FX } from './villa.js?v=13';
+import { filmAt, LENGTH } from './film.js?v=14';
+import { buildVilla, makeStage, ROOMS, FX } from './villa.js?v=14';
 
 const $ = id => document.getElementById(id);
 
@@ -74,7 +75,7 @@ goal = 40;
 const villa = buildVilla();
 scene.add(villa.root);
 warm();
-if (location.search === '?debug') window.__w = { renderer, scene, camera, render, villa, THREE, K, setLevel, level };
+if (location.search === '?debug') window.__w = { get film() { return { film, seekFilm, playFilm, openFilm, closeFilm, filmAt, LENGTH }; }, renderer, scene, camera, render, villa, THREE, K, setLevel, level };
 goal = 80;
 
 // plan labels
@@ -115,8 +116,75 @@ function target() {
   return p * (K.length - 1);
 }
 
+// ---- the film (film.js says where the camera is, second by second) ----
+const film = { on: false, play: false, t: 0, shot: -1, stir: 0, back: null };
+const fEl = $('film');
+const playFilm = v => { film.play = v; $('fPlay').textContent = v ? 'Ndalo' : 'Vazhdo'; };
+const seekFilm = t => { film.t = t; film.shot = -1; $('fEnd').hidden = true; };
+const stir = () => { film.stir = performance.now(); fEl.classList.remove('idle'); };
+function openFilm(e) {
+  film.back = e && e.currentTarget; film.on = true; fEl.hidden = false;
+  document.documentElement.classList.add('filming');
+  seekFilm(0); playFilm(true); stir();
+  $('fPlay').focus({ preventScroll: true });
+}
+function closeFilm() {
+  if (document.fullscreenElement) document.exitFullscreen();
+  film.on = film.play = false; fEl.hidden = true;
+  document.documentElement.classList.remove('filming');
+  $('fBlack').style.opacity = 0;
+  FX.redraw = true; // the page draws only on change: give it its own view back
+  if (film.back) film.back.focus({ preventScroll: true });
+}
+for (const b of document.querySelectorAll('[data-film]')) b.addEventListener('click', openFilm);
+$('fPlay').onclick = () => { if (film.t >= LENGTH) seekFilm(0); playFilm(!film.play); };
+$('fAgain').onclick = () => { seekFilm(0); playFilm(true); $('fPlay').focus({ preventScroll: true }); };
+$('fX').onclick = closeFilm;
+$('fPos').oninput = e => { seekFilm(e.target.value / 1000 * (LENGTH - .01)); };
+$('fFull').onclick = () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen().catch(() => {});
+fEl.addEventListener('pointermove', stir); fEl.addEventListener('pointerdown', stir);
+addEventListener('keydown', e => {
+  if (!film.on) return;
+  stir();
+  if (e.key === 'Escape') closeFilm();
+  else if (e.key === ' ' && e.target.tagName !== 'BUTTON' && e.target.tagName !== 'A') { e.preventDefault(); $('fPlay').click(); }
+  else if (e.key === 'Tab') { // stay inside the film
+    const all = [...fEl.querySelectorAll('button,a,input')].filter(x => x.offsetParent), i = all.indexOf(document.activeElement);
+    e.preventDefault(); all[(i + (e.shiftKey ? -1 : 1) + all.length) % all.length].focus();
+  }
+});
+document.addEventListener('visibilitychange', () => { if (document.hidden && film.play) playFilm(false); });
+
+function filmFrame(now, dt) {
+  if (film.play) film.t = Math.min(LENGTH, film.t + dt);
+  const F = filmAt(film.t), over = film.t >= LENGTH;
+  fit();
+  camera.fov = F.fov; camera.up.set(0, 1, 0);
+  camera.position.set(...F.p); camera.lookAt(...F.l); camera.updateProjectionMatrix();
+  houseState(F.sk, F.fl, F.rf);
+  villa.updateDoors(camera.position, dt, false, F.door);
+  if (F.n !== film.shot) { film.shot = F.n; $('fT').textContent = F.t[0]; $('fS').textContent = F.t[1]; }
+  $('fBlack').style.opacity = over ? 1 : F.black.toFixed(3);
+  $('fCap').style.opacity = over ? 0 : F.cap.toFixed(3);
+  if (film.play) $('fPos').value = film.t / LENGTH * 1000;
+  if (over && film.play) { playFilm(false); $('fPlay').textContent = 'Përsëri'; $('fEnd').hidden = false; stir(); }
+  if (film.play && now - film.stir > 2500) fEl.classList.add('idle');
+  FX.redraw = false;
+  if (!over) render();
+}
+// how much of the drawing is left (sk), and whether the first floor (fl) and roof (rf) are in place
+function houseState(sk, fl, rf) {
+  villa.setSketch(sk);
+  setAO(1 - sk);
+  const G = villa.groups;
+  G.first.visible = fl > .01; G.first.position.y = (1 - fl) * 9;
+  G.roof.visible = rf > .01; G.roof.position.y = (1 - rf) * 14;
+  G.caps.visible = fl < .6;
+}
+
 function frame(now) {
   const dt = Math.min(.1, (now - last) / 1000); last = now;
+  if (film.on) { filmFrame(now, dt); return requestAnimationFrame(frame); }
   const t = target();
   // glide after the scroll, at a calm top speed (faster only to catch up after a big jump)
   const gap = t - cur, top = (1.3 + Math.max(0, Math.abs(gap) - 2) * 1.6) * dt;
@@ -142,13 +210,8 @@ function frame(now) {
   camera.lookAt(look);
 
   const sk = lerp(a.sk, b.sk, s), fl = lerp(a.fl, b.fl, s), rf = lerp(a.rf, b.rf, s), lab = lerp(a.lab, b.lab, s);
-  villa.setSketch(sk);
-  setAO(1 - sk);
+  houseState(sk, fl, rf);
   $('sky').style.opacity = (1 - sk).toFixed(3);
-  const G = villa.groups;
-  G.first.visible = fl > .01; G.first.position.y = (1 - fl) * 9;
-  G.roof.visible = rf > .01; G.roof.position.y = (1 - rf) * 14;
-  G.caps.visible = fl < .6;
 
   // labels
   labWrap.style.opacity = lab.toFixed(3);
