@@ -1,18 +1,18 @@
 // Free walkthrough: first-person walking with collisions, or orbit with floor cutaways.
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { buildVilla, makeStage, ROOMS, LV, roomAt } from './villa.js?v=11';
-import { heightAt } from './site.js?v=11';
+import { buildVilla, makeStage, ROOMS, LV, roomAt } from './villa.js?v=12';
+import { heightAt } from './site.js?v=12';
 
 const $ = id => document.getElementById(id);
 const canvas = $('view');
-const { renderer, scene, camera, fit, render, setAO, warm } = makeStage(canvas);
+const { renderer, scene, camera, fit, render, setAO, warm, setLevel: setQuality, level } = makeStage(canvas);
 renderer.setClearColor(0x000000, 0);
 camera.rotation.order = 'YXZ';
 const villa = buildVilla();
 scene.add(villa.root);
 warm();
-if (location.search === '?debug') window.__w = { renderer, scene, camera, render, villa, THREE };
+if (location.search === '?debug') window.__w = { renderer, scene, camera, render, villa, THREE, setLevel: setQuality, level };
 const G = villa.groups;
 G.caps.visible = false;
 
@@ -123,9 +123,10 @@ $('go').addEventListener('change', e => {
 });
 
 // ---- loop ----
-let last = performance.now(), lastRoom = '';
+let last = performance.now(), lastRoom = '', turn = 0;
+const pace = { f: 0, s: 0 };
 function frame(now) {
-  const dt = Math.min(.05, (now - last) / 1000); last = now;
+  const dt = Math.min(.12, (now - last) / 1000); last = now; // same walking pace down to 8 frames a second
   fit();
   // wider lens indoors so a whole room fits on screen (wider still on portrait phones)
   const fov = mode === 'walk' ? (camera.aspect < 1 ? 88 : 72) : 50;
@@ -136,12 +137,17 @@ function frame(now) {
     if (keys.has('KeyS') || keys.has('ArrowDown')) f -= 1;
     if (keys.has('KeyA')) s -= 1;
     if (keys.has('KeyD')) s += 1;
-    if (keys.has('ArrowLeft')) me.yaw += 1.8 * dt;
-    if (keys.has('ArrowRight')) me.yaw -= 1.8 * dt;
+    turn += ((keys.has('ArrowLeft') ? 1 : 0) - (keys.has('ArrowRight') ? 1 : 0) - turn) * Math.min(1, dt * 8);
+    me.yaw += 1.15 * turn * dt;
     f -= joy.y; s += joy.x;
     const len = Math.hypot(f, s);
     if (len > 1) { f /= len; s /= len; }
-    const speed = (keys.has('ShiftLeft') || keys.has('ShiftRight') ? 4.5 : 2.2) * dt;
+    // a strolling pace that eases in and out
+    const run = keys.has('ShiftLeft') || keys.has('ShiftRight') ? 2 : 1, ease = Math.min(1, dt * 7);
+    pace.f += (f * run - pace.f) * ease; pace.s += (s * run - pace.s) * ease;
+    if (Math.abs(pace.f) + Math.abs(pace.s) < .01) pace.f = pace.s = 0;
+    f = pace.f; s = pace.s;
+    const speed = 1.5 * dt;
     const sy = Math.sin(me.yaw), cy = Math.cos(me.yaw);
     const dx = (-sy * f + cy * s) * speed, dz = (-cy * f - sy * s) * speed;
     if (dx && !blocked(me.x + dx, me.z, me.feet)) me.x += dx;
@@ -167,7 +173,7 @@ function frame(now) {
   } else {
     orbit.update();
   }
-  villa.updateDoors(camera.position, dt, mode === 'walk');
+  villa.updateDoors(camera.position, dt, mode === 'walk', mode === 'walk' ? [-Math.sin(me.yaw), -Math.cos(me.yaw)] : null);
   render();
   requestAnimationFrame(frame);
 }

@@ -1,6 +1,6 @@
 // Scroll-driven walk: the plan drawing becomes the house, then the camera walks in.
 import * as THREE from 'three';
-import { buildVilla, makeStage, ROOMS, FX } from './villa.js?v=11';
+import { buildVilla, makeStage, ROOMS, FX } from './villa.js?v=12';
 
 const $ = id => document.getElementById(id);
 
@@ -41,7 +41,7 @@ const K = [
   { p: [4.39, 2.06, 10.0], l: [4.39, 1.95, 5.0], c: 'entry' },
   { p: [4.35, 2.06, 8.0], l: [8.5, 1.8, 7.9], c: 'entry' },
   { p: [6.2, 2.06, 7.9], l: [9.8, 1.7, 3.0], c: 'living' },
-  { p: [8.6, 2.06, 8.6], l: [8.0, 1.6, .5], c: 'living' },
+  { p: [8.7, 2.06, 7.75], l: [8.0, 1.6, .5], c: 'living' },
   { p: [9.0, 2.06, 2.2], l: [6.0, 1.7, 9.5], c: 'living' },
   { p: [6.2, 2.06, 7.9], l: [3.0, 1.9, 7.9], c: 'living' },
   { p: [4.45, 2.06, 8.0], l: [4.4, 1.9, 10.5], c: 'stair' },
@@ -53,8 +53,8 @@ const K = [
   { p: [3.2, 5.31, 8.4], l: [4.4, 5.2, 4.5], c: 'landing' },
   { p: [4.4, 5.31, 6.4], l: [8.0, 5.1, 6.4], c: 'landing' },
   { p: [6.6, 5.31, 6.0], l: [10.4, 5.0, 5.5], c: 'bed' },
-  { p: [8.6, 5.31, 5.5], l: [12, 5.0, 5.5], c: 'bed' },
-  { p: [15, 6.0, 5.5], l: [5.2, 4.5, 5.5], c: 'bed' },
+  { p: [8.6, 5.31, 5.02], l: [12, 5.0, 5.1], c: 'bed' },
+  { p: [15, 6.0, 5.02], l: [5.2, 4.5, 5.5], c: 'bed' },
   { p: [20.6, 2.1, 5.5], l: [28, -.4, 5.5], c: 'pool' },
   { p: [37, 3.6, 16], l: [17, .6, -3], c: 'pool' },
   { p: [92, 46, 52], l: [32, -4, 5], c: 'site' },
@@ -68,13 +68,13 @@ const ORDER = [...new Set(K.map(k => k.c))].filter(c => c !== 'plan');
 
 // ---- scene ----
 const canvas = $('c3d');
-const { renderer, scene, camera, fit, render, setAO, warm } = makeStage(canvas);
+const { renderer, scene, camera, fit, render, setAO, warm, setLevel, level } = makeStage(canvas);
 renderer.setClearColor(0x000000, 0);
 goal = 40;
 const villa = buildVilla();
 scene.add(villa.root);
 warm();
-if (location.search === '?debug') window.__w = { renderer, scene, camera, render, villa, THREE };
+if (location.search === '?debug') window.__w = { renderer, scene, camera, render, villa, THREE, K, setLevel, level };
 goal = 80;
 
 // plan labels
@@ -89,7 +89,7 @@ const labEls = [...labWrap.children];
 // chapters
 $('chap').innerHTML = ORDER.map((c, i) => `<button data-c="${c}" aria-label="Shko te ${CARDS[c][0]}">${String(i + 1).padStart(2, '0')}</button>`).join('');
 const walkSec = $('walk');
-const SEG_VH = 55;
+const SEG_VH = 80; // scroll distance per camera stop: more = slower, smoother
 walkSec.style.height = `${(K.length - 1) * SEG_VH + 100}vh`;
 const scrollToKey = i => {
   const span = walkSec.offsetHeight - innerHeight;
@@ -118,7 +118,9 @@ function target() {
 function frame(now) {
   const dt = Math.min(.1, (now - last) / 1000); last = now;
   const t = target();
-  cur = reduce ? t : cur + (t - cur) * Math.min(1, dt * 5);
+  // glide after the scroll, at a calm top speed (faster only to catch up after a big jump)
+  const gap = t - cur, top = (1.3 + Math.max(0, Math.abs(gap) - 2) * 1.6) * dt;
+  cur = reduce ? t : cur + Math.max(-top, Math.min(top, gap * Math.min(1, dt * 3.5)));
   if (Math.abs(t - cur) < 1e-4) cur = t;
 
   const i = Math.min(K.length - 2, Math.floor(cur)), f = cur - i;
@@ -180,7 +182,9 @@ function frame(now) {
     for (const btn of $('chap').children) btn.classList.toggle('on', btn.dataset.c === c);
   }
 
-  villa.updateDoors(camera.position, reduce ? 1 : dt * 1.6);
+  // the front door follows the camera path: open while it comes in, shut behind it and on the way to the stairs
+  const ss = (a, b) => { const k = Math.min(1, Math.max(0, (cur - a) / (b - a))); return k * k * (3 - 2 * k); };
+  villa.updateDoors(camera.position, dt, false, ss(4.1, 5.2) * (1 - ss(6.6, 7.5)));
   // draw only while something changes (scrolling, a door swinging, a texture or model arriving)
   // and only while the 3D section is on screen
   const wr = walkSec.getBoundingClientRect(), onScreen = wr.bottom > 0 && wr.top < innerHeight;

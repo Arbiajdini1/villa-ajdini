@@ -9,9 +9,9 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { furnish } from './furniture.js?v=11';
-import { landscape } from './site.js?v=11';
-import { makeCountry } from './country.js?v=11';
+import { furnish } from './furniture.js?v=12';
+import { landscape } from './site.js?v=12';
+import { makeCountry } from './country.js?v=12';
 
 export const LV = {
   g: { floor: 0.44, ceil: 3.44 },
@@ -527,8 +527,9 @@ export function buildVilla() {
         ? solid(grp, mat, s0, y0, mid - t / 2, s1, y1, mid + t / 2, collide)
         : solid(grp, mat, mid - t / 2, y0, s0, mid + t / 2, y1, s1, collide);
       if (o.kind === 'entry') {
-        // front door: a separate hinged leaf that opens as you approach (see doorSpecs below)
-        if (o.ax === 'x') doorSpecs.push({ grp, hx: o.a + .05, hz: mid, w: len - .1, y0: floor, y1: yH - .06, t: .05 });
+        // front door: a separate hinged leaf that opens as you approach (see doorSpecs below). Hinged on the
+        // living-room side: open, it rests along that wall, clear of the way to the stairs
+        if (o.ax === 'x') doorSpecs.push({ grp, hx: o.b - .05, hz: mid, w: len - .1, y0: floor, y1: yH - .06, t: .05 });
         along('frame', o.a, o.a + .05, floor, yH, .1); along('frame', o.b - .05, o.b, floor, yH, .1);
         along('frame', o.a, o.b, yH - .06, yH, .1);
         continue;
@@ -745,7 +746,7 @@ export function buildVilla() {
   }
 
   // the land: terraces, pool, grill pavilion, trees, boundary (site.js)
-  landscape({ put, box, flat, worldUV, colliders, THREE, R4, stage: { add: m => groups.site.add(m), grassBlades: M._grassBlades } });
+  landscape({ put, box, flat, worldUV, colliders, THREE, R4, stage: { add: m => groups.site.add(m), grassBlades: M._grassBlades, grassAmount: () => FX.grass } });
 
   const models = furnish({ put, box, worldUV, colliders, LV, THREE });
 
@@ -817,21 +818,34 @@ export function buildVilla() {
     const pivot = new THREE.Group();
     pivot.position.set(d.hx, d.y0, d.hz);
     const g = new THREE.BoxGeometry(d.w, d.y1 - d.y0, d.t);
-    g.translate(d.w / 2, (d.y1 - d.y0) / 2, 0);
+    g.translate(-d.w / 2, (d.y1 - d.y0) / 2, 0);
     const leaf = new THREE.Mesh(g, M.door); leaf.castShadow = leaf.receiveShadow = true;
-    const knob = new THREE.Mesh(new THREE.BoxGeometry(.03, .18, .12), M.brass); knob.position.set(d.w - .1, 1.0, 0);
+    const knob = new THREE.Mesh(new THREE.BoxGeometry(.03, .18, .12), M.brass); knob.position.set(.1 - d.w, 1.0, 0);
     pivot.add(leaf, knob, new THREE.LineSegments(new THREE.EdgesGeometry(g, 30), EDGE));
     groups[d.grp].add(pivot);
-    return { pivot, cx: d.hx + d.w / 2, cz: d.hz, y: d.y0, open: 0 };
+    return { pivot, cx: d.hx - d.w / 2, cz: d.hz, y: d.y0, open: 0, side: -1 };
   });
   let floorShown = '';
   // farOff: hide all furniture when the viewer is well away from the house (the walking tour uses this)
-  const updateDoors = (pos, dt, farOff = false) => {
+  // way: how the door behaves. A number sets it directly (0 shut .. 1 open: the scroll page ties it to the camera
+  // path); a direction [x, z] is where the walker looks: from inside, it opens only for someone heading to it
+  const updateDoors = (pos, dt, farOff = false, way = null) => {
     for (const d of doors) {
-      const near = Math.hypot(pos.x - d.cx, pos.z - d.cz) < 2.4 && pos.y > d.y - .5 && pos.y < d.y + 3;
-      d.open += ((near ? 1 : 0) - d.open) * Math.min(1, dt * 5);
-      if (Math.abs(d.pivot.rotation.y - d.open * 1.5) > 1e-4) FX.shadows = true;
-      d.pivot.rotation.y = d.open * 1.5;
+      if (typeof way === 'number') { d.open = way; d.side = -1; }
+      else {
+        const dx = d.cx - pos.x, dz = d.cz - pos.z, dist = Math.hypot(dx, dz);
+        const level = pos.y > d.y - .8 && pos.y < d.y + 2.6, inside = pos.z < d.cz;
+        let want = level && dist < 2.4;
+        // from inside, the hall leads past the door to the stairs: open only right in front of it and looking at
+        // it. After coming in, stay open until the walker is clear of the leaf
+        if (want && way && inside) want = dist < 1.15 && (d.side < 0 && d.open > .5 || (dx * way[0] + dz * way[1]) / Math.max(.01, dist) > .85);
+        // a shut door always swings away from the walker, so the leaf never passes through them
+        if (d.open < .02) d.side = way && inside ? 1 : -1;
+        d.goal = want ? 1 : 0;
+        d.open += (d.goal - d.open) * Math.min(1, dt * 5);
+      }
+      if (Math.abs(d.pivot.rotation.y - d.side * d.open * 1.5) > 1e-4) FX.shadows = true;
+      d.pivot.rotation.y = d.side * d.open * 1.5;
     }
     // inside the house only the furniture of the floor you stand on is drawn (the other is out of sight)
     const inside = pos.x > .2 && pos.x < 10.3 && pos.z > .2 && pos.z < 10.8 && pos.y < 6.6;
@@ -899,7 +913,7 @@ function agx(c, exposure) {
 
 // ---------- shared scene setup ----------
 // the sun never moves, so its shadow map is redrawn only when something in the scene does
-export const FX = { shadows: true, redraw: true };
+export const FX = { shadows: true, redraw: true, grass: 1 };
 THREE.DefaultLoadingManager.onProgress = () => { FX.redraw = true; FX.shadows = true; };
 export function makeStage(canvas, { alpha = false } = {}) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha, powerPreference: 'high-performance' });
@@ -1001,10 +1015,29 @@ export function makeStage(canvas, { alpha = false } = {}) {
   // pixel budget: big windows and scaled screens (125%, 150%) get a lower pixel ratio,
   // so the frame costs about the same as a full-HD window at 85%
   const BUDGET = small ? 1.2e6 : 1.7e6;
+  // slower devices: when most frames in motion come late, step down to a lighter picture. It never steps back
+  // up by itself, so the picture doesn't flicker between two looks
+  const LEVELS = [{ px: 1, grass: 1, ao: true }, { px: .85, grass: .7, ao: true }, { px: .7, grass: .4, ao: false }, { px: .55, grass: 0, ao: false }];
+  let stillN = 0, stillSum = 0, lastCall = 0, heavyAO = false, skip = false, resized = true;
+  let level = 0, locked = false, times = [], lastDraw = 0, firstMid = 0, calmFrom = performance.now() + 2500;
+  const setLevel = n => { level = n; FX.grass = LEVELS[n].grass; FX.redraw = true; times = []; calmFrom = performance.now() + 700; };
+  const watch = now => {
+    const gap = now - lastDraw; lastDraw = now;
+    if (locked || document.hidden || now < calmFrom || gap > 400) return; // loading, a pause, or a tab in the background
+    times.push(gap);
+    if (times.length < 45) return;
+    const mid = times.slice().sort((a, b) => a - b)[22]; times = [];
+    if (mid < 24) return;                                                  // 42+ frames a second: fine
+    if (level === 0) firstMid = mid;
+    if (level < LEVELS.length - 1) return setLevel(level + 1);
+    locked = true;
+    if (mid > firstMid * .85) setLevel(1);                                 // it didn't help (a 30 Hz screen, say): give the quality back
+  };
   const fit = () => {
     const w = canvas.clientWidth, h = canvas.clientHeight;
-    const pr = Math.round(Math.min(devicePixelRatio, small ? 1.25 : 1.5, Math.sqrt(BUDGET / Math.max(1, w * h))) * 20) / 20;
+    const pr = Math.round(Math.min(devicePixelRatio, small ? 1.25 : 1.5, Math.sqrt(BUDGET / Math.max(1, w * h))) * LEVELS[level].px * 20) / 20;
     if (pr !== renderer.getPixelRatio() || canvas.width !== Math.round(w * pr) || canvas.height !== Math.round(h * pr)) {
+      resized = true;
       renderer.setPixelRatio(pr);
       renderer.setSize(w, h, false);
       if (composer) { composer.setPixelRatio(renderer.getPixelRatio()); composer.setSize(w, h); }
@@ -1031,7 +1064,8 @@ export function makeStage(canvas, { alpha = false } = {}) {
       });
     } finally { for (const o of hidden) o.visible = false; }
   };
-  THREE.DefaultLoadingManager.onLoad = () => { warm(); FX.redraw = true; };  // the ambient occlusion pass is the most expensive part of a frame: it is skipped while the camera
+  THREE.DefaultLoadingManager.onLoad = () => { warm(); FX.redraw = true; };
+  // the ambient occlusion pass is the most expensive part of a frame: it is skipped while the camera
   // moves (you don't see it in motion) and fades back in over about a quarter second once it stops
   let aoFade = 1;
   const lastCam = new Float32Array(16);
@@ -1049,14 +1083,28 @@ export function makeStage(canvas, { alpha = false } = {}) {
     let moving = false;
     for (let i = 0; i < 16; i++) { if (Math.abs(m[i] - lastCam[i]) > 1e-4) moving = true; lastCam[i] = m[i]; }
     aoFade = moving ? 0 : Math.min(1, aoFade + .07);
-    const ao = aoAmount * aoFade * aoFade;
+    const ao = LEVELS[level].ao && !heavyAO ? aoAmount * aoFade * aoFade : 0;
+    const now = performance.now();
+    if (moving) { watch(now); stillN = stillSum = 0; }
+    else {
+      times = []; lastDraw = 0;
+      // the soft-shadow pass is the dearest part of a still frame: leave it out where it can't keep up
+      if (!heavyAO && ao > .9 && now > calmFrom && now - lastCall < 400 && !document.hidden) {
+        stillSum += now - lastCall;
+        if (++stillN === 60) { if (stillSum / 60 > 38) heavyAO = true; stillN = stillSum = 0; }
+      }
+    }
+    lastCall = now;
+    // standing still, only leaves and water move: every second frame is plenty
+    if (!moving && aoFade === 1 && !resized && !shadowDue && !renderer.shadowMap.needsUpdate && (skip = !skip)) return;
+    resized = false;
     // moving frames and the paper drawing go straight to the screen; still frames add the occlusion
     if (!composer || ao <= .01) { scene.fog.color.copy(fogScreen); SKY_SOLID.value = 1; return renderer.render(scene, camera); }
     scene.fog.color.copy(fogLinear); SKY_SOLID.value = 0;
     gtao.blendIntensity = ao;
     return composer.render();
   };
-  return { renderer, scene, camera, fit, render, setAO, warm };
+  return { renderer, scene, camera, fit, render, setAO, warm, setLevel, level: () => level };
 }
 
 export function skyTexture() {

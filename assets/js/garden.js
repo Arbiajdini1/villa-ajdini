@@ -160,7 +160,7 @@ export function makeGarden(THREE, put, heightAt, stage) {
     mesh.onBeforeRender = (r, s, cam) => {
       const p = cam.position, up = p.y - Math.min(0, heightAt(p.x, p.z));
       const out = Math.max(plot.x0 - p.x, p.x - plot.x1, plot.z0 - p.z, p.z - plot.z1);
-      g.instanceCount = up > 9 || out > SIDE ? 0 : N;
+      g.instanceCount = up > 9 || out > SIDE ? 0 : Math.round(N * stage.grassAmount());
       cam.getWorldDirection(f); f.y = 0; f.normalize();
       centre.value.set(p.x + f.x * SIDE * .33, p.z + f.z * SIDE * .33);
     };
