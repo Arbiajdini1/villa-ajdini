@@ -1,8 +1,8 @@
 // Free walkthrough: first-person walking with collisions, or orbit with floor cutaways.
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { buildVilla, makeStage, ROOMS, LV, roomAt } from './villa.js?v=15';
-import { heightAt } from './site.js?v=15';
+import { buildVilla, makeStage, ROOMS, LV, roomAt } from './villa.js?v=16';
+import { heightAt } from './site.js?v=16';
 
 const $ = id => document.getElementById(id);
 const canvas = $('view');
@@ -95,6 +95,7 @@ function setLevel(l) {
   for (const b of $('lvls').children) b.setAttribute('aria-pressed', b.dataset.l === l);
   G.roof.visible = l === 'all';
   G.first.visible = l !== 'g';
+  villa.setClosed(l === 'all' ? 1 : 0);
   G.caps.visible = l === 'g';
 }
 $('mWalk').onclick = () => setMode('walk');

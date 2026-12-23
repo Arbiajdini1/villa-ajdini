@@ -48,6 +48,11 @@ em{font-style:normal;color:var(--accent)}
 .film .pill{background:transparent;color:#f4efe4;border-color:rgba(244,239,228,.5);min-height:36px}
 .film .pill:hover{background:#f4efe4;color:var(--ink)}
 
+/* camera look over the finished house: darker towards the corners, fine grain */
+.lens{position:absolute;inset:0;pointer-events:none;background-image:radial-gradient(ellipse at 50% 46%,transparent 52%,rgba(22,14,6,.3) 118%),url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .5 0 0 0 0 .5 0 0 0 0 .5 0 0 0 .9 -.28'/%3E%3C/filter%3E%3Crect width='220' height='220' filter='url(%23n)' opacity='.13'/%3E%3C/svg%3E")}
+.filming .lens{--bar:max(9vh,calc((100vh - 100vw/2.2)/2));inset:var(--bar) 0}
+.comparing .lens{inset:0 0 var(--foot) 0}
+
 /* drawing / reality */
 .comparing{--foot:68px}
 .comparing .stage{background:var(--paper)}

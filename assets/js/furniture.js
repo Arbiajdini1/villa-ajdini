@@ -6,6 +6,7 @@
 // Real models (Poly Haven CC0, Wayfair CC0) are placed where the plans put each piece; the old block
 // versions stay behind as ink only ('ink' = drawn as outlines in the plan drawing, never as solid).
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 
 const MODEL = {
   chair: 'dining_chair_02/dining_chair_02.gltf',
@@ -32,15 +33,49 @@ export function furnish({ put, box, worldUV, colliders, LV, THREE }) {
   const m = mat => (INK ? 'ink' : mat);
   // models: native front assumed +z, long side along x, real-world size unless h (height) is given
   const models = [];
-  const model = (kind, x, z, face = '+z', o = {}) => models.push({ file: MODEL[kind], grp: G[L], x, z, y: F[L] + (o.y || 0), rot: ROT[face], ...o, cord: o.cord && F[L] + o.cord });
+  const model = (kind, x, z, face = '+z', o = {}) => models.push({ file: MODEL[kind], grp: G[L], x, z, rot: ROT[face], ...o, y: F[L] + (o.y || 0), cord: o.cord && F[L] + o.cord });
 
   const B = (mat, x0, y0, z0, x1, y1, z1) => put(G[L], m(mat), box(x0, F[L] + y0, z0, x1, F[L] + y1, z1));
   // soft, rounded box (cushions, mattresses, upholstery)
-  const RB = (mat, x0, y0, z0, x1, y1, z1, r = .04) => {
+  const RB = (mat, x0, y0, z0, x1, y1, z1, r = .04, seg = 3) => {
     const w = x1 - x0, h = y1 - y0, d = z1 - z0;
-    const g = new RoundedBoxGeometry(w, h, d, 3, Math.min(r, w / 2.01, h / 2.01, d / 2.01));
+    const g = new RoundedBoxGeometry(w, h, d, seg, Math.min(r, w / 2.01, h / 2.01, d / 2.01));
     g.translate((x0 + x1) / 2, F[L] + (y0 + y1) / 2, (z0 + z1) / 2);
     put(G[L], m(mat), worldUV(g));
+  };
+  // stuffed fabric. crown: how far the middle swells, crease: depth of the folds, pinch: how much the sides
+  // draw in between the corners (scatter cushions). A different seed gives every piece its own folds.
+  let seed = 1;
+  const SOFT = (mat, x0, y0, z0, x1, y1, z1, { r = .05, crown = .02, crease = .004, pinch = 0, cell = .05, sag = 0, turn = 0 } = {}) => {
+    const h = [(x1 - x0) / 2, (y1 - y0) / 2, (z1 - z0) / 2], thin = h.indexOf(Math.min(...h)), k = ++seed * 1.37;
+    const seg = h.map(v => Math.max(3, Math.min(44, Math.round(2 * v / cell))));
+    let g = new THREE.BoxGeometry(2, 2, 2, ...seg);
+    for (const a of ['uv', 'normal']) g.deleteAttribute(a);
+    g = mergeVertices(g, 1e-4);
+    const p = g.attributes.position, rr = h.map(v => Math.min(r, v * .98));
+    const R = Math.min(...rr);
+    for (let i = 0; i < p.count; i++) {
+      const c = [p.getX(i), p.getY(i), p.getZ(i)], q = c.map((v, a) => Math.sign(v) * (1 - Math.pow(1 - Math.abs(v), 1.35)) * h[a]);
+      const inn = q.map((v, a) => Math.max(-(h[a] - R), Math.min(h[a] - R, v)));
+      let d = q.map((v, a) => v - inn[a]); const l = Math.hypot(...d) || 1; d = d.map(v => v / l);
+      const o = inn.map((v, a) => v + d[a] * R);
+      // the two long directions, -1..1
+      const [a, b] = [0, 1, 2].filter(v => v !== thin), u = q[a] / h[a], v = q[b] / h[b];
+      const dome = (1 - u * u) * (1 - v * v), W = o[a] + k * 3.1, V = o[b] - k * 1.7;
+      const corner = Math.pow(Math.max(Math.abs(u), Math.abs(v)), 3);
+      // long folds running in from the edges, finer ones on top
+      const fold = Math.sin(W * 13 + 2.2 * Math.sin(V * 7 + k)) * Math.sin(V * 9 + 1.7 * Math.sin(W * 6 - k)) * (.35 + .65 * corner) + .45 * Math.sin((W + V) * 27 + 2 * Math.sin(W * 11));
+      const s = Math.sign(q[thin]) * (Math.abs(q[thin]) / h[thin]);
+      if (pinch) { const thinner = Math.pow(Math.max(0, (1 - Math.pow(Math.abs(u), 2.6)) * (1 - Math.pow(Math.abs(v), 2.6))), .42); o[thin] *= .1 + .9 * thinner; o[a] *= 1 - pinch * (1 - v * v); o[b] *= 1 - pinch * (1 - u * u); }
+      o[thin] += s * (crown * dome + crease * fold * (pinch ? .3 + .7 * dome : 1));
+      if (sag) o[1] -= sag * dome * (q[1] > 0 ? 1 : 0);
+      p.setXYZ(i, ...o);
+    }
+    if (turn) g.rotateY(turn);
+    g.computeVertexNormals();
+    g.translate((x0 + x1) / 2, F[L] + (y0 + y1) / 2, (z0 + z1) / 2);
+    // the weave follows the main side it lies on
+    g = g.toNonIndexed(); put(G[L], m(mat), worldUV(g));
   };
   const col = (x0, z0, x1, z1, h) => colliders.push({ x0, x1, z0, z1, y0: F[L], y1: F[L] + h });
   const cyl = (mat, x, z, r0, r1, y0, y1, seg = 18) => {
@@ -61,9 +96,13 @@ export function furnish({ put, box, worldUV, colliders, LV, THREE }) {
       const [ax, az] = P(u0, v0), [bx, bz] = P(u1, v1);
       RB(mat, Math.min(ax, bx), y0, Math.min(az, bz), Math.max(ax, bx), y1, Math.max(az, bz), rad);
     };
+    const soft = (mat, u0, v0, u1, v1, y0, y1, o) => {
+      const [ax, az] = P(u0, v0), [bx, bz] = P(u1, v1);
+      SOFT(mat, Math.min(ax, bx), y0, Math.min(az, bz), Math.max(ax, bx), y1, Math.max(az, bz), o);
+    };
     const c = (mat, u, v, r0, r1, y0, y1, seg) => { const [x, z] = P(u, v); cyl(mat, x, z, r0, r1, y0, y1, seg); };
     const s = (mat, u, v, y, r, sy) => { const [x, z] = P(u, v); ball(mat, x, y, z, r, sy); };
-    return { W, D, b, rb, c, s, P };
+    return { W, D, b, rb, soft, c, s, P };
   };
 
   // ---------- pieces ----------
@@ -72,16 +111,16 @@ export function furnish({ put, box, worldUV, colliders, LV, THREE }) {
     f.rb('fabric', 0, 0, W, .1, .05, 1.2, .045);             // upholstered headboard
     f.rb('fabric2', .02, .1, W - .02, D, .1, .33, .03);       // upholstered base
     for (const u of [.06, W - .12]) for (const v of [.16, D - .1]) f.b('walnut', u, v, u + .06, v + .06, 0, .1);
-    f.rb('linen', .05, .12, W - .05, D - .03, .31, .53, .06); // mattress
-    f.rb('duvet', 0, .72, W, D + .02, .43, .58, .05);         // duvet falling over the sides
-    f.rb('throw', -.005, D - .55, W + .005, D + .03, .5, .6, .03); // throw at the foot
+    f.rb('linen', .03, .12, W - .03, D - .01, .31, .52, .05); // mattress
+    f.soft('duvet', -.03, .7, W + .03, D + .03, .36, .6, { r: .07, crown: .035, crease: .011, cell: .055 }); // duvet falling over the sides
+    f.soft('throw', -.045, D - .62, W + .045, D - .12, .34, .665, { r: .07, crown: .03, crease: .004, cell: .05 }); // throw at the foot
     const n = W > 1.3 ? 2 : 1;
     for (let i = 0; i < n; i++) {
       const a = .1 + i * (W - .2) / n + .03, b = .1 + (i + 1) * (W - .2) / n - .03;
-      f.rb('linen', a, .13, b, .3, .52, .86, .07);            // sleeping pillows, propped up
-      f.rb('linen', a + .04, .3, b - .04, .62, .53, .68, .07);
+      f.soft('linen', a, .12, b, .3, .52, .95, { r: .08, crown: .02, crease: .007, pinch: .05, cell: .045 }); // sleeping pillows, propped up
+      f.soft('linen', a + .03, .28, b - .03, .7, .52, .7, { r: .08, crown: .02, crease: .007, pinch: .05, cell: .045 });
     }
-    f.rb('throw', W / 2 - .22, .55, W / 2 + .22, .68, .55, .82, .06); // cushion
+    f.soft('throw', W / 2 - .24, .52, W / 2 + .2, .7, .56, .97, { r: .07, crown: .02, crease: .006, pinch: .07, cell: .04, turn: .1 }); // cushion
     col(...r, .6);
   };
   // nightstand: real side table with a brass lamp on top
@@ -115,8 +154,8 @@ export function furnish({ put, box, worldUV, colliders, LV, THREE }) {
   };
   const table = (r, h = .76, top = 'oak') => {
     const [x0, z0, x1, z1] = r;
-    B(top, x0, h - .04, z0, x1, h, z1);
-    for (const x of [x0 + .05, x1 - .11]) for (const z of [z0 + .05, z1 - .11]) B(top, x, 0, z, x + .06, h - .04, z + .06);
+    RB(top, x0, h - .04, z0, x1, h, z1, .008, 1);
+    for (const x of [x0 + .05, x1 - .11]) for (const z of [z0 + .05, z1 - .11]) RB(top, x, 0, z, x + .06, h - .04, z + .06, .006, 1);
     col(...r, h);
   };
   const sofa = (r, face) => {
@@ -127,10 +166,12 @@ export function furnish({ put, box, worldUV, colliders, LV, THREE }) {
     const n = Math.max(2, Math.round((W - .36) / .7));
     for (let i = 0; i < n; i++) {
       const a = .18 + (W - .36) * i / n + .006, b = .18 + (W - .36) * (i + 1) / n - .006;
-      f.rb('fabric2', a, .2, b, D - .01, .09, .46, .07);                 // seat cushion
-      f.rb('fabric2', a, .2, b, .42, .44, .86, .08);                     // back cushion
+      f.rb('fabric2', a, .2, b, D - .03, .09, .3, .03);
+      f.soft('fabric2', a, .2, b, D - .01, .29, .47, { r: .05, crown: .014, crease: .005, cell: .05, sag: .012 }); // seat cushion
+      f.soft('fabric2', a + .005, .19, b - .005, .4, .44, .88, { r: .07, crown: .03, crease: .007, pinch: .02, cell: .05 }); // back cushion
     }
-    f.rb('throw', .26, .38, .7, .52, .44, .86, .06); f.rb('throw', W - .7, .38, W - .26, .52, .44, .86, .06);
+    f.soft('throw', .24, .37, .7, .56, .45, .9, { r: .07, crown: .02, crease: .006, pinch: .07, cell: .04, turn: .22 }); f.soft('rug2', .6, .4, 1.02, .57, .45, .85, { r: .07, crown: .02, crease: .006, pinch: .07, cell: .04, turn: -.12 });
+    f.soft('throw', W - .72, .37, W - .27, .55, .45, .89, { r: .07, crown: .02, crease: .006, pinch: .07, cell: .04, turn: -.3 });
     col(...r, .82);
   };
   // big plants: the real potted tree; small ones: the succulent
@@ -143,7 +184,17 @@ export function furnish({ put, box, worldUV, colliders, LV, THREE }) {
     ink(() => cyl('shade', x, z, .2, .08, drop, drop + .22, 24));
     model('pendant', x, z, '+z', { y: drop, h: .32, cord: ceil });
   };
-  const rug = (x0, z0, x1, z1, mat = 'rug') => B(mat, x0, 0, z0, x1, .012, z1);
+  const rug = (x0, z0, x1, z1, mat = 'rug') => RB(mat, x0, 0, z0, x1, .014, z1, .006, 1);
+  // turned pieces: bowls, bottles, glasses. pts: [radius, height] from the foot up
+  const turn = (mat, x, y, z, pts) => { const g = new THREE.LatheGeometry(pts.map(q => new THREE.Vector2(...q)), 28); g.translate(x, F[L] + y, z); put(G[L], m(mat), worldUV(g)); };
+  const bowl = (mat, x, y, z, R, h) => turn(mat, x, y, z, [[0, .004], [R * .45, 0], [R * .5, .008], [R * .82, h * .5], [R, h], [R * .97, h + .003], [R * .93, h], [R * .76, h * .52], [R * .4, .02], [0, .016]]);
+  const fruit = (mat, x, y, z, r, long = 1) => { const g = new THREE.SphereGeometry(r, 14, 10); g.scale(1, .94, long); g.rotateY(x * 40); g.translate(x, F[L] + y, z); put(G[L], m(mat), worldUV(g)); };
+  // a book lying flat: cover, page block, turned a little
+  const book = (mat, x, y, z, w, d, h, a) => {
+    for (const [mt, bw, bd, y0, y1, dx] of [[mat, w, d, 0, .003, 0], [mat, w, d, h - .003, h, 0], ['linen', w - .01, d - .012, .003, h - .003, .002], [mat, .004, d, 0, h, -w / 2 + .002]]) {
+      const g = new THREE.BoxGeometry(bw, y1 - y0, bd); g.translate(dx, (y0 + y1) / 2, 0); worldUV(g); g.rotateY(a); g.translate(x, F[L] + y, z); put(G[L], m(mt), g);
+    }
+  };
   // a framed painting on a wall: (wx, wz) is the centre on the wall's face, 'face' the way it looks
   const art = (i, face, wx, wz, w, h, y0) => {
     const d = .03, n = { '+x': [1, 0], '-x': [-1, 0], '+z': [0, 1], '-z': [0, -1] }[face];
@@ -239,7 +290,11 @@ export function furnish({ put, box, worldUV, colliders, LV, THREE }) {
     // media wall: tall cabinets either side, slatted console, TV
     const f = frame(5.24, .31, 5.62, 3.84, '+x'), { W, D } = f;
     ink(() => f.b('cab', .45, 0, W - .45, D, 0, .5));
-    f.b('cab', 0, 0, .45, D, 0, 2.3); f.b('cab', W - .45, 0, W, D, 0, 2.3);
+    for (const u of [0, W - .45]) {                                // tall cabinets: carcass, two doors with fine gaps, slim pulls
+      f.b('cab', u, 0, u + .45, D - .02, 0, 2.3);
+      for (const [y0, y1] of [[.08, .9], [.905, 2.29]]) f.rb('cab', u + .003, D - .02, u + .447, D, y0, y1, .003);
+      const h = u ? u + .03 : .42; for (const y of [.7, 1.0]) f.b('brass', h - .004, D, h + .004, D + .018, y, y + .14);
+    }
     f.b('walnut', .45, 0, W - .45, D, 1.95, 2.0);
     f.b('black', W / 2 - .75, .02, W / 2 + .75, .06, 1.0, 1.85);
     const [cx, cz] = f.P(W / 2, 0);
@@ -247,13 +302,26 @@ export function furnish({ put, box, worldUV, colliders, LV, THREE }) {
     col(5.24, .31, 5.62, 3.84, 2.3);
   }
   plant(5.62, 4.25, 1.5); plant(9.93, 4.2, 1.3);
+  // traces of people: books on the coffee table and the shelf, a throw left on the sofa, a basket with a blanket
+  book('cabK', 8.5, .4, 2.1, .24, .3, .035, .2); book('linen', 8.49, .435, 2.09, .21, .27, .024, -.12); book('throw', 8.5, .459, 2.1, .16, .22, .02, .5);
+  bowl('walnut', 8.32, .4, 1.86, .1, .05);
+  { let z = 1.55; for (const [mt, w, h] of [['throw', .03, .21], ['linen', .022, .24], ['cabK', .035, .19], ['duvet', .026, .23], ['walnut', .03, .2], ['linen', .024, .22], ['throw', .02, .18]]) { RB(mt, 5.27, 2.0, z, 5.44, 2.0 + h, z + w, .003, 1); z += w + .002; } }
+  bowl('ceramic', 5.36, 2.0, 2.3, .11, .08); turn('potT', 5.36, 2.0, 2.62, [[0, 0], [.05, 0], [.085, .08], [.075, .16], [.035, .21], [.04, .24], [.032, .24], [.028, .2], [0, .19]]);
+  SOFT('rug2', 9.72, .44, .5, 10.23, .67, 1.12, { r: .05, crown: .012, crease: .012, cell: .04 });
+  turn('basket', 6.72, 0, .62, [[0, 0], [.17, 0], [.21, .12], [.2, .3], [.185, .3], [.19, .12], [.15, .02], [0, .02]]);
+  SOFT('fabric2', 6.56, .16, .48, 6.88, .38, .77, { r: .08, crown: .03, crease: .02, cell: .035, turn: .5 });
 
   // dining for eight
   table([6.65, 5.26, 8.64, 6.17]);
   for (const x of [7.05, 7.65, 8.25]) { chair(x, 5.0, '+z'); chair(x, 6.43, '-z'); }
   chair(6.39, 5.72, '+x'); chair(8.9, 5.72, '-x');
   pendant(7.25, 5.72); pendant(8.05, 5.72);
-  model('vase', 7.65, 5.72, '+z', { y: .76, h: .28 });
+  model('vase', 7.4, 5.72, '+z', { y: .76, h: .28 });
+  // a linen runner and a bowl of oranges and lemons
+  RB('linen', 6.95, .76, 5.55, 8.34, .763, 5.89, .0015, 1);
+  bowl('ceramic', 7.95, .763, 5.72, .17, .085);
+  for (const [dx, dz, dy, k, a] of [[-.07, 0, .06, 'orange', 1], [.05, -.06, .06, 'orange', 1], [.05, .065, .06, 'lemon', 1.25], [-.01, .01, .115, 'orange', 1], [-.045, -.085, .075, 'lemon', 1.25]]) fruit(k, 7.95 + dx, .763 + dy, 5.72 + dz, k === 'lemon' ? .031 : .04, a);
+  for (const [x, z] of [[8.42, 5.45], [8.36, 5.98]]) turn('glass', x, .76, z, [[0, .004], [.03, 0], [.036, .1], [.034, .1], [.029, .008], [0, .009]]);
 
   // kitchen: island with stools, run along the window wall, tall fridge
   B('cabK', 7.1, .1, 8.5, 9.0, .88, 9.0);
@@ -262,7 +330,11 @@ export function furnish({ put, box, worldUV, colliders, LV, THREE }) {
     const a = 7.1 + i * (1.9 / 3) + .003, b = 7.1 + (i + 1) * (1.9 / 3) - .003;
     for (const [y0, y1] of [[.12, .5], [.504, .86]]) B('cabK', a, y0, 8.488, b, y1, 8.5);
   }
-  B('trav', 7.04, .88, 8.27, 9.06, .92, 9.04);
+  RB('trav', 7.04, .88, 8.27, 9.06, .92, 9.04, .005, 1);
+  // on the island: a chopping board with lemons, a stack of plates
+  RB('oak', 7.25, .92, 8.55, 7.7, .945, 8.83, .01, 2);
+  fruit('lemon', 7.4, .976, 8.66, .031, 1.25); fruit('lemon', 7.47, .976, 8.74, .031, 1.25); fruit('lemon', 7.56, .976, 8.64, .031, 1.25);
+  for (let i = 0; i < 5; i++) turn('ceramic', 8.75, .92 + i * .011, 8.7, [[0, 0], [.07, 0], [.13, .016], [.128, .019], [.07, .005], [0, .005]]);
   col(7.04, 8.27, 9.06, 9.04, .92);
   for (const x of [7.3, 7.75, 8.3, 8.75]) model('stool', x, 8.0, '+z', { h: .72 });
   pendant(7.55, 8.65, 3.0, 2.05); pendant(8.55, 8.65, 3.0, 2.05);
@@ -282,6 +354,12 @@ export function furnish({ put, box, worldUV, colliders, LV, THREE }) {
     f.b('black', ux(9.6), .08, ux(9.0), .52, .9, .908);
     for (const [a, b] of [[10.23, 9.05], [6.4, 5.9]]) f.b('cabK', ux(a), 0, ux(b), .35, 1.5, 2.25);
     f.b('chrome', ux(9.6), 0, ux(9.0), .45, 1.45, 1.52); // hood
+    // by the window: oil bottles, jars, a crock of wooden spoons
+    f.c('black', ux(8.75), .2, .033, .033, .9, 1.1, 20); f.c('black', ux(8.75), .2, .012, .012, 1.1, 1.19, 12);
+    f.c('potT', ux(8.63), .26, .03, .03, .9, 1.07, 20); f.c('oak', ux(8.63), .26, .012, .012, 1.07, 1.1, 10);
+    for (const [x, h] of [[6.72, .2], [6.58, .16], [6.46, .12]]) { f.c('ceramic', ux(x), .16, .052, .052, .9, .9 + h, 24); f.c('oak', ux(x), .16, .05, .05, .9 + h, .915 + h, 24); }
+    f.c('potT', ux(8.42), .18, .055, .062, .9, 1.05, 24);
+    for (const [dx, dv, h] of [[-.02, 0, .3], [.02, .015, .27], [0, -.02, .32]]) f.c('oak', ux(8.42) + dx, .18 + dv, .006, .006, .95, .9 + h, 8);
     col(5.24, 10.14, 10.23, 10.725, .9);
   }
   B('cabK', 5.25, 0, 8.93, 5.85, 2.25, 9.8);           // fridge column
@@ -298,8 +376,18 @@ export function furnish({ put, box, worldUV, colliders, LV, THREE }) {
   plant(4.78, 4.55, 1.3);
   model('tallVase', 4.93, 6.6, '-x', { h: .62 });
 
+  // flat ceiling lamps where little daylight comes in (their light is part of the calculated light)
+  const ceilingLamp = (x, z, c) => {
+    // they hang on the ceiling, so they go when it is lifted off
+    for (const [mat, r0, r1, y0, y1] of [['brass', .19, .19, c - .02, c], ['shade', .16, .18, c - .08, c - .02]]) {
+      const g = new THREE.CylinderGeometry(r1, r0, y1 - y0, 32); g.translate(x, F[L] + (y0 + y1) / 2, z); put(L === 'g' ? 'first' : 'roof', mat, worldUV(g));
+    }
+  };
+  for (const [x, z] of [[4.39, 5.6], [4.39, 9.3], [1.9, 4.9], [1.9, 6.44], [3.03, 7.8]]) ceilingLamp(x, z, 2.98);
+
   // ======================= FIRST FLOOR =======================
   L = 'f';
+  for (const [x, z] of [[4.39, 4.9], [3.7, 9.0], [1.9, 4.9], [1.9, 6.5]]) ceilingLamp(x, z, 2.81);
   // bedroom 1
   bed([.26, .75, 2.36, 2.55], '+x');
   stand([.26, .35, .66, .75], '+x'); stand([.26, 2.55, .66, 2.95], '+x');

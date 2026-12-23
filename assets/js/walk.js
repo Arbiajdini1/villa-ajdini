@@ -1,9 +1,9 @@
 // Scroll-driven walk: the plan drawing becomes the house, then the camera walks in.
 import * as THREE from 'three';
-import { filmAt, LENGTH } from './film.js?v=15';
-import { makeCompare } from './compare.js?v=15';
-import { makePen } from './pen.js?v=15';
-import { buildVilla, makeStage, ROOMS, FX, PAPER } from './villa.js?v=15';
+import { filmAt, LENGTH } from './film.js?v=16';
+import { makeCompare } from './compare.js?v=16';
+import { makePen } from './pen.js?v=16';
+import { buildVilla, makeStage, ROOMS, FX, PAPER, GI } from './villa.js?v=16';
 
 const $ = id => document.getElementById(id);
 
@@ -77,7 +77,7 @@ goal = 40;
 const villa = buildVilla();
 scene.add(villa.root);
 warm();
-if (location.search === '?debug') window.__w = { get compare() { return compare; }, get film() { return { film, seekFilm, playFilm, openFilm, closeFilm, filmAt, LENGTH }; }, renderer, scene, camera, render, villa, THREE, K, setLevel, level };
+if (location.search === '?debug') window.__w = { get compare() { return compare; }, get film() { return { film, seekFilm, playFilm, openFilm, closeFilm, filmAt, LENGTH }; }, renderer, scene, camera, render, villa, THREE, K, setLevel, level, GI };
 goal = 80;
 
 // plan labels
@@ -182,6 +182,8 @@ function houseState(sk, fl, rf) {
   G.first.visible = fl > .01; G.first.position.y = (1 - fl) * 9;
   G.roof.visible = rf > .01; G.roof.position.y = (1 - rf) * 14;
   G.caps.visible = fl < .6;
+  villa.setClosed(Math.max(0, Math.min(fl, rf) * 2 - 1));
+  $('lens').style.opacity = (1 - sk).toFixed(3);
 }
 
 const compare = makeCompare({ canvas, camera, villa, fit, render, houseState, FX, pen: makePen({ renderer, scene, camera, paper: PAPER }) });
