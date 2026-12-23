@@ -5,10 +5,6 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
-import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
-import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
-import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { furnish } from './furniture.js?v=16';
 import { landscape } from './site.js?v=16';
 import { makeCountry } from './country.js?v=16';
@@ -184,6 +180,23 @@ function makeTextures() {
       for (let i = 0; i < 60; i++) { const x = r() * s, yy = r() * s, R = 60 + r() * 160, gr = g.createRadialGradient(x, yy, 0, x, yy, R); gr.addColorStop(0, '#e6d3b4'); gr.addColorStop(1, 'rgba(230,211,180,0)'); g.globalAlpha = .16; g.fillStyle = gr; g.fillRect(x - R, yy - R, 2 * R, 2 * R); }
       g.globalAlpha = 1;
     }, 77),
+    // hand-glazed tiles, 10 cm: every one a little different in tone, soft edges, pale joints
+    zellige: tex(1024, .8, (g, s, r) => {
+      g.fillStyle = '#cfc8b8'; g.fillRect(0, 0, s, s); const n = 8, c = s / n;
+      for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
+        const l = 60 + r() * 13, x = i * c + 3 + r() * 1.5, y = j * c + 3 + r() * 1.5, w = c - 6 - r() * 2;
+        const gr = g.createLinearGradient(x, y, x + w * (r() - .3), y + w); gr.addColorStop(0, `hsl(${98 + r() * 24} ${11 + r() * 7}% ${l + 4}%)`); gr.addColorStop(1, `hsl(${100 + r() * 24} ${12 + r() * 7}% ${l - 3}%)`);
+        g.fillStyle = gr; g.beginPath(); g.roundRect(x, y, w, w, 5); g.fill();
+        g.strokeStyle = 'rgba(60,66,50,.28)'; g.lineWidth = 2; g.stroke();
+      }
+      specks(g, s, r, 900, '#eef0e4', '#5d6a55', .12);
+    }, 31),
+    // rain marks: thin runs starting at the top, strongest near the ends of the sill
+    stain: tex(256, 1, (g, s, r) => {
+      const run = (x, w, len, a) => { const gr = g.createLinearGradient(0, 0, 0, len); gr.addColorStop(0, `rgba(255,255,255,${a})`); gr.addColorStop(.35, `rgba(255,255,255,${a * .6})`); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(x, 0, w, len); };
+      g.filter = 'blur(1.6px)'; run(12, s - 24, s * .22, .22);
+      for (let i = 0; i < 70; i++) { const e = r() < .45, x = e ? (r() < .5 ? 10 + r() * 34 : s - 44 + r() * 34) : 10 + r() * (s - 24); run(x, 1.5 + r() * 5, s * (.15 + r() * (e ? .8 : .45)), .05 + r() * (e ? .2 : .1)); }
+    }, 5),
     art: [0, 1, 2, 3].map(i => tex(512, 1, (g, s, r) => painting(i, g, s, r), 101 + i)),
   };
 }
@@ -237,10 +250,8 @@ const TIME = { value: 0 };
 // direction towards the sun, for the warm glow in the sky dome (set in makeStage once the HDR is read)
 const SUN_DIR = { value: new THREE.Vector3(.6, .45, .6).normalize() };
 // late-afternoon warmth along the horizon: the same tint in the sky dome and the haze
-// the sky's alpha: 0 tells the output pass (still frames) not to tone-map it; on frames drawn straight to
-// the canvas it must be 1, or the page's pale background shines through and the sky turns white
-const SKY_SOLID = { value: 1 };
 const WARM = [1.06, .99, .92];
+const SKY_SOFT = { sat: .8, lift: 1.5 };
 const warmBand = y => .85 * (1 - THREE.MathUtils.smoothstep(y, -.05, .35));
 // pool water surface and basin (site.js: DROP = 0, water line at -0.16, pool x 24..29, z -1..11)
 const RIPPLE_GLSL = `
@@ -266,6 +277,9 @@ export const GI = {
   uGD: { value: new THREE.Vector3(1, 1, 1) }, uGS: { value: 1 },
 };
 { const t = new THREE.Data3DTexture(new Uint8Array(4), 1, 1, 1); t.needsUpdate = true; GI.uPR.value = t; const l = new THREE.DataTexture(new Uint8Array(4), 1, 1); l.needsUpdate = true; GI.uLM.value = l; }
+// outdoors the picture gets the contrast and colour of a sunny photo; indoors (higher exposure) it stays soft
+THREE.ShaderChunk.tonemapping_pars_fragment = THREE.ShaderChunk.tonemapping_pars_fragment.replace('color = AgXOutsetMatrix * color;',
+  '{ float sunny = 1.0 - smoothstep(1.6, 4.2, toneMappingExposure); float l = dot(color, vec3(.2126, .7152, .0722)); color = max(mix(vec3(l), color, 1.0 + .1 * sunny), 0.0); color = pow(color, vec3(1.0 + .2 * sunny)); }\n color = AgXOutsetMatrix * color;');
 function addGI(s) {
   Object.assign(s.uniforms, GI);
   s.vertexShader = 'attribute vec2 aLM; varying vec2 vLM; varying vec3 vGP;\n' + s.vertexShader.replace('#include <project_vertex>',
@@ -276,7 +290,9 @@ function addGI(s) {
     #if defined( RE_IndirectDiffuse ) && defined( USE_ENVMAP ) && defined( ENVMAP_TYPE_CUBE_UV )
     {
       vec3 gd = min(vGP - uG0, uG0 + (uGD - 1.) * uGS - vGP);
-      float gw = uGI * smoothstep(0., .5, min(gd.x, min(gd.y + .2, gd.z)));
+      float air = smoothstep(0., .5, min(gd.x, min(gd.y + .2, gd.z)));
+      // the upper half of the light picture belongs to the grounds: always on, and beyond the probes' reach
+      float gw = vLM.y > .5 ? 1. : uGI * air;
       // the sky lookups are the dear part of this shader: only where the calculated light does not reach
       if (gw < 1.) iblIrradiance += getIBLIrradiance(geometryNormal);
       if (gw < 1. || material.roughness < .7) radiance += getIBLRadiance(geometryViewDir, geometryNormal, material.roughness);
@@ -289,7 +305,7 @@ function addGI(s) {
         if (vLM.x > 0.) {
           vec3 lm = texture2D(uLM, vLM).rgb; lm *= lm;
           // bumps catch the light from its main direction, as they would in the room
-          E = lm * clamp(dot(E, lw) / max(dot(sx * nG.x * nG.x + sy * nG.y * nG.y + sz * nG.z * nG.z, lw), 1e-3), .55, 1.6);
+          E = lm * mix(1., clamp(dot(E, lw) / max(dot(sx * nG.x * nG.x + sy * nG.y * nG.y + sz * nG.z * nG.z, lw), 1e-3), .55, 1.6), air);
         }
         E *= PI;
         // reflections of the sky fade where little sky light arrives; there, things reflect the room's own light
@@ -310,7 +326,6 @@ function makeMaterials(SK) {
       s.uniforms.uSketch = SK;
       let fs = 'uniform float uSketch;\n' + s.fragmentShader.replace('#include <dithering_fragment>',
         `#include <dithering_fragment>\n gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(${PAPER.join(',')}), uSketch);` +
-        // alpha 1 marks "tone-map me" for the output pass (the sky dome writes 0); see makeStage
         (m.transparent ? '' : '\n gl_FragColor.a = 1.0;'));
       if (ochre) {
         s.vertexShader = 'varying vec3 vWP;\n' + s.vertexShader.replace('#include <begin_vertex>',
@@ -342,6 +357,10 @@ function makeMaterials(SK) {
   // extra shader code on top of patch(): fn(shader) runs after the drawing blend is added
   // (each gets its own program cache key: three tells shaders apart by the callback's source text, which is shared)
   const more = (m, key, fn) => { m.userData.outdoor = true; const base = m.onBeforeCompile; m.onBeforeCompile = s => { base(s); fn(s); }; m.customProgramCacheKey = () => key; return m; };
+  // broad, uneven tones over a repeated photo, the way large surfaces wear outdoors
+  const worn = (m, key, code) => { more(m, key, s => { s.fragmentShader = s.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
+    { vec2 q = vGP.xz; float a = .5 + .5 * sin(q.x * .83 + 1.9 * sin(q.y * .47)) * sin(q.y * .71 + 1.6 * sin(q.x * .39 + 1.)), b = .5 + .5 * sin(q.x * 2.7 + 2.1 * sin(q.y * 1.9)) * sin(q.y * 3.1 + 1.4 * sin(q.x * 2.3));
+      ${code} }`); }); m.userData.outdoor = false; return m; };
   const worldPos = s => {
     s.vertexShader = 'varying vec3 vWPos;\n' + s.vertexShader.replace('#include <begin_vertex>',
       '#include <begin_vertex>\n vWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
@@ -419,8 +438,8 @@ function makeMaterials(SK) {
   });
   return {
     _grassBlades: grassBlades,
-    cyLeaf: foliage('cy', { color: '#80895a', roughness: 1, envMapIntensity: .55 }, .012),
-    cyCore: std({ color: '#26331d', roughness: 1 }),
+    cyLeaf: foliage('cy', { color: '#9a967a', roughness: 1, envMapIntensity: .95 }, .012),
+    cyCore: std({ color: '#1c2615', roughness: 1, envMapIntensity: .4 }),
     olLeaf: foliage('ol', { color: '#b9c0a0', roughness: .9, envMapIntensity: .7 }, .035),
     lavLeaf: leafy('grassblade', { color: '#a8b8a0' }),
     lavFlower: leafy('grassblade', { color: '#8f6ad8', map: null, emissive: '#2c1a52', alphaTest: .3 }),
@@ -448,6 +467,7 @@ function makeMaterials(SK) {
     brass: std({ color: '#b9913f', roughness: .35, metalness: .75 }),
     shade: std({ color: '#f4ead6', emissive: '#8a6a3c', roughness: 1 }),
     ceramic: std({ color: '#fbfaf7', roughness: .15 }),
+    zellige: std({ map: T.zellige, bumpMap: T.zellige, bumpScale: 1.2, roughness: .28 }),
     chrome: std({ color: '#cfd4d7', roughness: .2, metalness: .9 }),
     black: std({ color: '#1e1e20', roughness: .35 }),
     mirror: std({ color: '#cbd6dc', roughness: .04, metalness: .95 }),
@@ -462,7 +482,8 @@ function makeMaterials(SK) {
     pot: std({ color: '#b5643f' }),
     soil: std({ color: '#3b2c20' }),
     // garden
-    deck: std(pbr('wood_floor_deck', 2.2, { color: '#f4ebe0' })),
+    // boards bleached by sun and water
+    deck: worn(std(pbr('wood_floor_deck', 2.2, { color: '#f4ebe0' })), 'deck', 'float l = dot(diffuseColor.rgb, vec3(.3, .59, .11)); diffuseColor.rgb = mix(vec3(l) * vec3(1.12, 1., .86), diffuseColor.rgb, .42) * mix(1.15, 1.75, a) * mix(.92, 1.06, b);'),
     tile: poolTile,
     water,
     lavender: std({ color: '#8a72b8' }),
@@ -479,7 +500,7 @@ function makeMaterials(SK) {
     lampGlass: std({ color: '#fff4dc', emissive: '#ffcf8a', emissiveIntensity: .45, roughness: .25 }),
     trav: std(pbr('marble_01', 2.4, { color: new THREE.Color(1.22, 1.42, 2.0), roughness: .5 })),
     wood: std(pbr('wood_floor', 2, { color: new THREE.Color(1.15, 1.4, 1.75), roughness: .65 })),
-    roof: std(pbr('clay_roof_tiles_02', 2.4, { side: THREE.DoubleSide })),
+    roof: worn(std(pbr('clay_roof_tiles_02', 2.4, { side: THREE.DoubleSide })), 'roof', 'diffuseColor.rgb *= mix(.74, 1.12, a) * mix(vec3(.9, .94, .92), vec3(1.05, 1., .96), b);'),
     // soft patches of drier and lusher grass, so the lawn isn't one repeated photo
     grass: more(std(pbr('leafy_grass', 3.5, { color: '#a9c47a' })), 'lawn', s => {
       matte(s);
@@ -489,7 +510,10 @@ function makeMaterials(SK) {
           float b = .5 + .5 * sin(vGr.x * .17 + 2. * sin(vGr.y * .11)) * sin(vGr.y * .21 + sin(vGr.x * .13));
           diffuseColor.rgb *= mix(vec3(1.1, 1.0, .84), vec3(.88, 1.02, .9), a) * mix(vec3(1.12, 1.02, .86), vec3(.92, 1.0, .95), b); }`);
     }),
-    paving: std(pbr('marble_01', 3, { color: '#f2e9da' })),
+    paving: worn(std(pbr('marble_01', 3, { color: '#f2e9da' })), 'paving', 'diffuseColor.rgb *= mix(vec3(.8, .78, .74), vec3(1.05), a) * mix(.93, 1.04, b);'),
+    // rain marks under the sills; leaves on the ground
+    stain: std({ map: T.stain, color: '#4a3a28', transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),
+    leafDry: std({ color: '#a07a3e', side: THREE.DoubleSide }), leafOl: std({ color: '#7d8456', side: THREE.DoubleSide }), leafRed: std({ color: '#9a5a34', side: THREE.DoubleSide }),
     frame: std({ color: '#3a322b', roughness: .5, metalness: .3 }),
     door: std(pbr('oak_veneer_01', 1.4, { color: '#a4724a', roughness: .7 })),
     leaf: std({ color: '#5f7044', roughness: .9 }),
@@ -662,7 +686,15 @@ export function buildVilla() {
         fbox(e, 'trim', o.b, o.b + .12, yS - (o.sill ? .06 : 0), yH + .12, 0, .045);
         fbox(e, 'trim', o.a - .16, o.b + .16, yH + .02, yH + .16, 0, .07);
       }
-      if (o.sill > 0) fbox(e, 'trim', o.a - .16, o.b + .16, yS - .07, yS, 0, .09);
+      if (o.sill > 0) {
+        fbox(e, 'trim', o.a - .16, o.b + .16, yS - .07, yS, 0, .09);
+        // rain runs off the sill and leaves its marks on the plaster below
+        const s0 = o.a - .16, s1 = o.b + .16, y1 = yS - .07, y0 = y1 - Math.min(1.1, o.sill), p = e.face + e.dir * .004, X = o.ax === 'x';
+        const q = [[s0, y0, 0, 0], [s1, y0, 1, 0], [s1, y1, 1, 1], [s0, y0, 0, 0], [s1, y1, 1, 1], [s0, y1, 0, 1]], g = new THREE.BufferGeometry();
+        if (X ? e.dir < 0 : e.dir > 0) for (const k of [0, 3]) [q[k + 1], q[k + 2]] = [q[k + 2], q[k + 1]];
+        g.setAttribute('position', new THREE.Float32BufferAttribute(q.flatMap(([s, y]) => X ? [s, y, p] : [p, y, s]), 3));
+        g.setAttribute('uv', new THREE.Float32BufferAttribute(q.flatMap(v => [v[2], v[3]]), 2)); g.computeVertexNormals(); put(grp, 'stain', g);
+      }
       // folding-back shutters each side
       if (!inBay) {
         const w = Math.min(len / 2, .62);
@@ -826,12 +858,11 @@ export function buildVilla() {
     if (mat === 'grass') mesh.renderOrder = 6;
     if (mat === 'paving') mesh.renderOrder = 5;
     if (/Leaf$|^bougFlower$/.test(mat)) mesh.renderOrder = 3;
-    if (['cyLeaf', 'olLeaf', 'blade', 'lavLeaf', 'lavFlower', 'lemLeaf', 'bougFlower'].includes(mat)) mesh.userData.noAO = true;
     mesh.receiveShadow = mat !== 'cap';
     if (mat === 'glass') mesh.renderOrder = 2;
     groups[grp].add(mesh);
     if (w) walk.push(mesh);
-    if (!['glass', 'grass', 'paving', 'cap', 'leaf', 'bark', 'iron', 'shutter', 'rcap', 'fan', 'plant', 'pot', 'soil', 'shade', 'chrome', 'brass', 'ceramic', 'rug', 'rug2', 'linen', 'duvet', 'throw', 'black', 'mirror', 'deck', 'tile', 'water', 'lavender', 'olive', 'canvas', 'cyLeaf', 'cyCore', 'olLeaf', 'blade', 'lavLeaf', 'lavFlower', 'barkT', 'curtain', 'potT', 'lemon', 'lemLeaf', 'bougFlower', 'lampGlass'].includes(mat) && !mat.startsWith('art')) {
+    if (!['glass', 'grass', 'paving', 'cap', 'leaf', 'bark', 'iron', 'shutter', 'rcap', 'fan', 'plant', 'pot', 'soil', 'stain', 'leafDry', 'leafOl', 'leafRed', 'zellige', 'basket', 'orange', 'potT', 'shade', 'chrome', 'brass', 'ceramic', 'rug', 'rug2', 'linen', 'duvet', 'throw', 'black', 'mirror', 'deck', 'tile', 'water', 'lavender', 'olive', 'canvas', 'cyLeaf', 'cyCore', 'olLeaf', 'blade', 'lavLeaf', 'lavFlower', 'barkT', 'curtain', 'potT', 'lemon', 'lemLeaf', 'bougFlower', 'lampGlass'].includes(mat) && !mat.startsWith('art')) {
       groups[grp].add(new THREE.LineSegments(new THREE.EdgesGeometry(geo, 30), EDGE));
     }
   }
@@ -861,7 +892,7 @@ export function buildVilla() {
   // real furniture models, loaded in the background and placed where the plans put them
   const upstairs = [], downstairs = [];
   for (const [grp, list] of [['first', upstairs], ['ground', downstairs]]) for (const o of groups[grp].children)
-    if (/\|(fabric2?|linen|duvet|throw|ceramic|chrome|mirror|oak|walnut|rug2?|cabK?|orange|lemon|basket)$/.test(o.name)) list.push(o);
+    if (/\|(fabric2?|linen|duvet|throw|zellige|ceramic|chrome|mirror|oak|walnut|rug2?|cabK?|orange|lemon|basket)$/.test(o.name)) list.push(o);
   {
     const loader = new GLTFLoader(), cache = {}, v = new THREE.Vector3();
     const load = f => (cache[f] ||= loader.loadAsync(`assets/models/${f}`).then(g => {
@@ -950,10 +981,10 @@ export function buildVilla() {
     const skyTex = TL.load('assets/tex/sky.jpg');
     skyTex.generateMipmaps = false; skyTex.minFilter = THREE.LinearFilter;
     const dome = new THREE.Mesh(new THREE.SphereGeometry(240, 48, 24), new THREE.ShaderMaterial({
-      uniforms: { map: { value: skyTex }, uSketch: SK, uSun: SUN_DIR, uSolid: SKY_SOLID, uGain: SKY_GAIN },
+      uniforms: { map: { value: skyTex }, uSketch: SK, uSun: SUN_DIR, uGain: SKY_GAIN },
       vertexShader: 'varying vec3 vD; void main(){ vD = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); gl_Position.z = gl_Position.w * .999999; }',
       // late afternoon: a warm band along the horizon (matched by the haze) and a soft glow around the sun
-      fragmentShader: `uniform sampler2D map; uniform float uSketch, uSolid, uGain; uniform vec3 uSun; varying vec3 vD;
+      fragmentShader: `uniform sampler2D map; uniform float uSketch, uGain; uniform vec3 uSun; varying vec3 vD;
         void main(){
           vec3 d = normalize(vD);
           vec2 uv = vec2(atan(d.z, d.x) * 0.1591549 + 0.5, max(asin(clamp(d.y, -1.0, 1.0)) * 0.3183099 + 0.5, 0.503));
@@ -966,8 +997,10 @@ export function buildVilla() {
           float wash = side * (1.0 - smoothstep(.02, .75, d.y)) * (1.0 - smoothstep(.93, .995, s));
           float lum = dot(c, vec3(.299, .587, .114));
           c = mix(vec3(lum), c, 1.0 + 1.1 * wash) * (1.0 - .2 * wash);
+          // a real afternoon sky is paler and hazier than the photo
+          c = mix(vec3(dot(c, vec3(.299, .587, .114))), c, ${SKY_SOFT.sat}); c = 1.0 - pow(max(1.0 - c, vec3(0.)), vec3(${SKY_SOFT.lift}));
           c += vec3(1.0, .82, .58) * (.03 * pow(s, 12.0) + .1 * pow(s, 120.0));
-          gl_FragColor = vec4(mix(c * uGain, vec3(${PAPER.join(',')}), uSketch), uSolid);
+          gl_FragColor = vec4(mix(c * uGain, vec3(${PAPER.join(',')}), uSketch), 1.0);
         }`,
       side: THREE.BackSide, depthWrite: false, fog: false, toneMapped: false,
     }));
@@ -984,27 +1017,12 @@ export function buildVilla() {
   return { root, groups, colliders, walk, setSketch, setClosed, updateDoors, center: new THREE.Vector3(5.24, 3.5, 5.49) };
 }
 
-// three.js's AgX tone curve (tonemapping_pars_fragment, r170), linear sRGB in and out
-const mul3 = (m, v) => [0, 1, 2].map(r => m[0][r] * v[0] + m[1][r] * v[1] + m[2][r] * v[2]); // m: columns
-function agx(c, exposure) {
-  const S2R = [[.6274, .0691, .0164], [.3293, .9195, .0880], [.0433, .0113, .8956]];
-  const R2S = [[1.6605, -.1246, -.0182], [-.5876, 1.1329, -.1006], [-.0728, -.0083, 1.1187]];
-  const IN = [[.856627153315983, .137318972929847, .11189821299995], [.0951212405381588, .761241990602591, .0767994186031903], [.0482516061458583, .101439036467562, .811302368396859]];
-  const OUT = [[1.1271005818144368, -.1413297634984383, -.14132976349843826], [-.11060664309660323, 1.157823702216272, -.11060664309660294], [-.016493938717834573, -.016493938717834257, 1.2519364065950405]];
-  const lo = -12.47393, hi = 4.026069;
-  let v = mul3(IN, mul3(S2R, c.map(x => x * exposure)));
-  v = v.map(x => Math.min(1, Math.max(0, (Math.log2(Math.max(x, 1e-10)) - lo) / (hi - lo))));
-  v = v.map(x => { const x2 = x * x, x4 = x2 * x2; return 15.5 * x4 * x2 - 40.14 * x4 * x + 31.96 * x4 - 6.868 * x2 * x + .4298 * x2 + .1191 * x - .00232; });
-  v = mul3(OUT, v).map(x => Math.pow(Math.max(0, x), 2.2));
-  return mul3(R2S, v).map(x => Math.min(1, Math.max(0, x)));
-}
-
 // ---------- shared scene setup ----------
 // the sun never moves, so its shadow map is redrawn only when something in the scene does
 export const FX = { shadows: true, redraw: true, grass: 1 };
 THREE.DefaultLoadingManager.onProgress = () => { FX.redraw = true; FX.shadows = true; };
 // like an eye or a camera, the picture opens up indoors
-const EXPO = { out: 1.1, in: 5, now: 0 }, SKY_GAIN = { value: 1 };
+const EXPO = { out: 1.5, in: 4.1, now: 0 }, SKY_GAIN = { value: 1 };
 export function makeStage(canvas, { alpha = false } = {}) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha, powerPreference: 'high-performance' });
   // fewer pixels on sharp screens and phones, a smaller shadow map on phones: keeps the frame rate up
@@ -1012,7 +1030,7 @@ export function makeStage(canvas, { alpha = false } = {}) {
   renderer.setPixelRatio(Math.min(devicePixelRatio, small ? 1.25 : 1.5));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.AgXToneMapping;
-  renderer.toneMappingExposure = 1.1;
+  renderer.toneMappingExposure = EXPO.out;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.autoUpdate = false;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -1022,7 +1040,7 @@ export function makeStage(canvas, { alpha = false } = {}) {
   // (outside only: in and around the house the calculated light takes over, see addGI)
   const bounce = new THREE.HemisphereLight('#000000', '#f5dcbc', .75);
   scene.add(hemi, bounce);
-  const sun = new THREE.DirectionalLight('#ffd8a8', 3.5);
+  const sun = new THREE.DirectionalLight('#ffdcb0', 4.3);
   // image-based light from the sky photo; the sun is moved to where the photo's sun is
   new RGBELoader().load('assets/tex/sky_1k.hdr', hdr => {
     const pm = new THREE.PMREMGenerator(renderer);
@@ -1050,9 +1068,7 @@ export function makeStage(canvas, { alpha = false } = {}) {
   // haze over the distance (aerial perspective), in the colour of the sky photo at the horizon,
   // so the far hills and the sea melt into the sky
   scene.fog = new THREE.FogExp2('#c9d3d8', .00026);
-  // the plain renderer mixes fog in after tone mapping, the composer before it: each needs its own
-  // fog colour to land on the same sky colour (fogLinear is found by inverting three's AgX curve)
-  const fogScreen = new THREE.Color(), fogLinear = new THREE.Color(), fogOut = new THREE.Color();
+  // the renderer mixes fog in after tone mapping, so it is set to the colour the sky has on the screen
   {
     const img = new Image();
     img.onload = () => {
@@ -1064,13 +1080,8 @@ export function makeStage(canvas, { alpha = false } = {}) {
       // the sky dome writes the photo's values straight out, so the fog takes them unconverted
       const band = warmBand(0);
       const target = [r, gg, b].map((v, i) => v / 256 / 255 * (1 + (WARM[i] - 1) * band));
-      fogScreen.setRGB(...target, THREE.LinearSRGBColorSpace);
-      // fixed-point search for the linear colour that AgX + sRGB turn into the target
-      const want = target.map(v => v <= .04045 ? v / 12.92 : Math.pow((v + .055) / 1.055, 2.4));
-      let x = want.slice();
-      for (let k = 0; k < 60; k++) { const y = agx(x, EXPO.out); x = x.map((v, i) => v * Math.pow(want[i] / Math.max(1e-5, y[i]), .7)); }
-      fogOut.setRGB(...x, THREE.LinearSRGBColorSpace); fogLinear.copy(fogOut);
-      scene.fog.color.copy(fogScreen);
+      { const l = .299 * target[0] + .587 * target[1] + .114 * target[2]; target.forEach((v, i) => { target[i] = 1 - Math.pow(Math.max(0, 1 - (l + (v - l) * SKY_SOFT.sat)), SKY_SOFT.lift); }); }
+      scene.fog.color.setRGB(...target, THREE.LinearSRGBColorSpace);
       FX.redraw = true;
     };
     img.src = 'assets/tex/sky.jpg';
@@ -1078,37 +1089,13 @@ export function makeStage(canvas, { alpha = false } = {}) {
   sun.shadow.bias = -.0004; sun.shadow.normalBias = .02;
   scene.add(sun, sun.target);
   const camera = new THREE.PerspectiveCamera(55, 1, .05, 16000);
-  // ambient occlusion (soft contact shadows in corners and under furniture) on computers only
-  let composer = null, gtao = null, aoAmount = 1;
-  if (!small) {
-    // multisampled like the plain renderer, so edges stay the same when the occlusion fades in
-    composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 }));
-    composer.addPass(new RenderPass(scene, camera));
-    gtao = new GTAOPass(scene, camera, 2, 2);
-    gtao.updateGtaoMaterial({ radius: .45, distanceExponent: 1.2, thickness: 1.2, scale: 1.1, samples: 12, distanceFallOff: 1 });
-    // computed at half resolution: soft shading doesn't need every pixel
-    const size = gtao.setSize.bind(gtao);
-    gtao.setSize = (w, h) => size(Math.ceil(w / 2), Math.ceil(h / 2));
-    gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 12 });
-    // leaf cards are cut-outs: keep their full rectangles out of the occlusion pass
-    const hide = gtao.overrideVisibility.bind(gtao);
-    gtao.overrideVisibility = () => { hide(); scene.traverse(o => { if (o.userData.noAO) o.visible = false; }); };
-    composer.addPass(gtao);
-    // tone mapping for everything except the sky photo, which the dome marks with alpha 0
-    // (the plain renderer never tone-maps the dome either, so both paths show the same sky)
-    const out = new OutputPass();
-    out.material.fragmentShader = out.material.fragmentShader
-      .replace('gl_FragColor = texture2D( tDiffuse, vUv );', 'vec4 src = texture2D( tDiffuse, vUv ); gl_FragColor = src;')
-      .replace(/}\s*$/, ' gl_FragColor = vec4(mix(src.rgb, gl_FragColor.rgb, clamp(src.a, 0., 1.)), 1.0);\n}');
-    composer.addPass(out);
-  }
   // pixel budget: big windows and scaled screens (125%, 150%) get a lower pixel ratio,
   // so the frame costs about the same as a full-HD window at 85%
   const BUDGET = small ? 1.2e6 : 1.7e6;
   // slower devices: when most frames in motion come late, step down to a lighter picture. It never steps back
   // up by itself, so the picture doesn't flicker between two looks
-  const LEVELS = [{ px: 1, grass: 1, ao: true }, { px: .85, grass: .7, ao: true }, { px: .7, grass: .4, ao: false }, { px: .55, grass: 0, ao: false }];
-  let stillN = 0, stillSum = 0, lastCall = 0, heavyAO = false, skip = false, resized = true;
+  const LEVELS = [{ px: 1, grass: 1 }, { px: .85, grass: .7 }, { px: .7, grass: .4 }, { px: .55, grass: 0 }];
+  let lastCall = 0, skip = false, resized = true;
   let slow = 0, level = 0, locked = false, times = [], lastDraw = 0, firstMid = 0, calmFrom = performance.now() + 2500;
   const setLevel = n => { level = n; FX.grass = LEVELS[n].grass; FX.redraw = true; times = []; calmFrom = performance.now() + 700; };
   const watch = now => {
@@ -1133,12 +1120,9 @@ export function makeStage(canvas, { alpha = false } = {}) {
       resized = true;
       renderer.setPixelRatio(pr);
       renderer.setSize(w, h, false);
-      if (composer) { composer.setPixelRatio(renderer.getPixelRatio()); composer.setSize(w, h); }
     }
     camera.aspect = w / h; camera.updateProjectionMatrix();
   };
-  // ao fades out for the paper drawing (v = 0) and in for the real house (v = 1)
-  const setAO = v => { aoAmount = v; };
   // redraw the shadow map only when a floor or roof moved or was hidden (scroll page, level buttons) or FX says so
   let clock = performance.now(), lastKey = '', shadowDue = true, settled = 0, sinceShadow = 0;
   // prepare every shader and upload every texture up front (hidden parts too), so nothing stalls
@@ -1158,9 +1142,6 @@ export function makeStage(canvas, { alpha = false } = {}) {
     } finally { for (const o of hidden) o.visible = false; }
   };
   THREE.DefaultLoadingManager.onLoad = () => { warm(); FX.redraw = true; };
-  // the ambient occlusion pass is the most expensive part of a frame: it is skipped while the camera
-  // moves (you don't see it in motion) and fades back in over about a quarter second once it stops
-  let aoFade = 1;
   const lastCam = new Float32Array(16);
   const render = () => {
     { const t = performance.now(); TIME.value = (TIME.value + Math.min(.05, (t - clock) / 1000)) % 600; clock = t; } // never jumps after a pause
@@ -1175,20 +1156,10 @@ export function makeStage(canvas, { alpha = false } = {}) {
     const m = camera.matrixWorld.elements;
     let moving = false;
     for (let i = 0; i < 16; i++) { if (Math.abs(m[i] - lastCam[i]) > 1e-4) moving = true; lastCam[i] = m[i]; }
-    aoFade = moving ? 0 : Math.min(1, aoFade + .07);
-    const ao = LEVELS[level].ao && !heavyAO ? aoAmount * aoFade * aoFade : 0;
     const now = performance.now();
     // after a pause the graphics card needs a moment to speed up again: don't mistake that for a slow device
     if (now - lastCall > 700) { calmFrom = Math.max(calmFrom, now + 3500); times = []; slow = 0; }
-    if (moving) { watch(now); stillN = stillSum = 0; }
-    else {
-      times = []; lastDraw = 0;
-      // the soft-shadow pass is the dearest part of a still frame: leave it out where it can't keep up
-      if (!heavyAO && ao > .9 && now > calmFrom && now - lastCall < 400 && !document.hidden) {
-        stillSum += now - lastCall;
-        if (++stillN === 60) { if (stillSum / 60 > 38) heavyAO = true; stillN = stillSum = 0; }
-      }
-    }
+    if (moving) watch(now); else { times = []; lastDraw = 0; }
     {
       const p = camera.position, inside = GI.uGI.value > 0 && p.x > .1 && p.x < 10.4 && p.z > .1 && p.z < 10.9 && p.y > .4 && p.y < 6.7 ? 1 : 0;
       const step = now - lastCall > 400 ? 1 : (now - lastCall) / 600;
@@ -1196,19 +1167,16 @@ export function makeStage(canvas, { alpha = false } = {}) {
       if (v !== EXPO.now) resized = true;
       EXPO.now = v;
       const e = EXPO.out * Math.pow(EXPO.in / EXPO.out, v);
-      renderer.toneMappingExposure = e; fogLinear.copy(fogOut).multiplyScalar(EXPO.out / e); SKY_GAIN.value = 1 + .45 * v;
+      renderer.toneMappingExposure = e; SKY_GAIN.value = 1 + .45 * v;
     }
     lastCall = now;
     // standing still, only leaves and water move: every second frame is plenty
-    if (!moving && aoFade === 1 && !resized && !shadowDue && !renderer.shadowMap.needsUpdate && (skip = !skip)) return;
+    if (!moving && !resized && !shadowDue && !renderer.shadowMap.needsUpdate && (skip = !skip)) return;
     resized = false;
-    // moving frames and the paper drawing go straight to the screen; still frames add the occlusion
-    if (!composer || ao <= .01) { scene.fog.color.copy(fogScreen); SKY_SOLID.value = 1; return renderer.render(scene, camera); }
-    scene.fog.color.copy(fogLinear); SKY_SOLID.value = 0;
-    gtao.blendIntensity = ao;
-    return composer.render();
+    // every frame is drawn the same way, moving or still: the picture never changes when the camera stops
+    renderer.render(scene, camera);
   };
-  return { renderer, scene, camera, fit, render, setAO, warm, setLevel, level: () => level };
+  return { renderer, scene, camera, fit, render, warm, setLevel, level: () => level };
 }
 
 export function skyTexture() {

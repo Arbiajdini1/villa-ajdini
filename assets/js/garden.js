@@ -22,12 +22,12 @@ export function makeGarden(THREE, put, heightAt, stage) {
     const pos = [], nor = [], uv = [], idx = [];
     return {
       // centre-bottom c, along = base->tip direction, across = width direction, n = lighting normal
-      quad(c, along, across, len, wid, r, n, alongIsU = true) {
+      quad(c, along, across, len, wid, r, n, alongIsU = true, bend = .45) {
         const k = pos.length / 3, a = along.clone().multiplyScalar(len), w = across.clone().multiplyScalar(wid / 2);
         const P = [c.clone().sub(w), c.clone().add(w), c.clone().add(w).add(a), c.clone().sub(w).add(a)];
         const [u0, v0, u1, v1] = r;
         const T = alongIsU ? [[u0, v0], [u0, v1], [u1, v1], [u1, v0]] : [[u0, v0], [u1, v0], [u1, v1], [u0, v1]];
-        const L = n.length(), side = across.clone().multiplyScalar(.45 * L); // cards shade as if slightly curved, not flat
+        const L = n.length(), side = across.clone().multiplyScalar(bend * L); // cards shade as if slightly curved, not flat
         P.forEach((p, i) => {
           const m = n.clone().addScaledVector(side, i === 1 || i === 2 ? 1 : -1).setLength(L);
           pos.push(p.x, p.y, p.z); nor.push(m.x, m.y, m.z); uv.push(...T[i]);
@@ -78,14 +78,14 @@ export function makeGarden(THREE, put, heightAt, stage) {
     // a dark core so the column reads as solid from afar
     const core = new THREE.LatheGeometry(Array.from({ length: 10 }, (_, i) => new THREE.Vector2(prof(i / 9) * .62, base + .1 + h * .93 * i / 9)), 9);
     core.translate(x, 0, z); put(S, 'cyCore', core);
-    const n = Math.round(h * 62), c = V(x, base + h * .4, z);
+    const n = Math.round(h * 118);
     for (let i = 0; i < n; i++) {
       const t = Math.pow((i + rnd()) / n, .92), a = i * 2.39996 + rnd(-.5, .5), deep = rnd(), r = prof(t) * (.62 + .36 * deep);
       const out = V(Math.cos(a), 0, Math.sin(a)), side = V(-out.z, 0, out.x);
       const p = V(x + out.x * r + lean * t, base + t * h * .97, z + out.z * r);
       const along = out.clone().multiplyScalar(rnd(.02, .3)).addScaledVector(side, rnd(-.16, .16)).add(V(0, 1, 0)).normalize(); // sprays climb upward
-      const w = side.clone().addScaledVector(out, rnd(-.7, .7)).normalize(), len = rnd(.75, 1.05) * (1 - t * .45);
-      cyL.quad(p.addScaledVector(along, -len * .4), along, w, len, len * .72, CYPR, crownN(p, c, .6 + .4 * deep), false);
+      const w = side.clone().addScaledVector(out, rnd(-.7, .7)).normalize(), len = rnd(.5, .74) * (1 - t * .42);
+      cyL.quad(p.addScaledVector(along, -len * .4), along, w, len, len * .72, CYPR, crownN(p, V(x, p.y - .25, z), (.68 + .3 * deep) * rnd(.95, 1.05)), false, .1);
     }
   };
 
@@ -156,7 +156,7 @@ export function makeGarden(THREE, put, heightAt, stage) {
     g.setAttribute('aOff', new THREE.InstancedBufferAttribute(off, 4)); g.instanceCount = N;
     const centre = { value: new THREE.Vector2() }, f = new THREE.Vector3();
     const mesh = new THREE.Mesh(g, stage.grassBlades({ mask, centre, plot, SIDE }));
-    mesh.renderOrder = 4; mesh.frustumCulled = false; mesh.receiveShadow = true; mesh.userData.noAO = true;
+    mesh.renderOrder = 4; mesh.frustumCulled = false; mesh.receiveShadow = true;
     mesh.onBeforeRender = (r, s, cam) => {
       const p = cam.position, up = p.y - Math.min(0, heightAt(p.x, p.z));
       const out = Math.max(plot.x0 - p.x, p.x - plot.x1, plot.z0 - p.z, p.z - plot.z1);

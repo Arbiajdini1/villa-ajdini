@@ -116,6 +116,10 @@ export function makeCountry({ THREE, M }) {
       s.vertexShader = 'varying vec3 vWP; varying float vUp;\n' + s.vertexShader.replace('#include <begin_vertex>',
         '#include <begin_vertex>\n vWP = (modelMatrix * vec4(transformed, 1.0)).xyz; vUp = normalize(mat3(modelMatrix) * objectNormal).y;');
       s.fragmentShader = GLSL + s.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
+        // the same drier and lusher patches as the lawn (villa.js), so no edge shows where the two meet
+        { vec2 g = vWP.xz; float a = .5 + .5 * sin(g.x * .9 + 1.7 * sin(g.y * .53)) * sin(g.y * .8 + 1.3 * sin(g.x * .41));
+          float b = .5 + .5 * sin(g.x * .17 + 2. * sin(g.y * .11)) * sin(g.y * .21 + sin(g.x * .13));
+          diffuseColor.rgb *= mix(vec3(1.1, 1.0, .84), vec3(.88, 1.02, .9), a) * mix(vec3(1.12, 1.02, .86), vec3(.92, 1.0, .95), b); }
         float fw = smoothstep(150., 520., length(vWP.xz - vec2(${CX}., ${CZ}.)));
         if (fw > 0.) diffuseColor.rgb = mix(diffuseColor.rgb, land(vWP, vUp), fw);`)
         // matte soil, like the lawn in villa.js

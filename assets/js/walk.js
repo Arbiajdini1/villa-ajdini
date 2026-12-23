@@ -71,7 +71,7 @@ const ORDER = [...new Set(K.map(k => k.c))].filter(c => c !== 'plan');
 
 // ---- scene ----
 const canvas = $('c3d');
-const { renderer, scene, camera, fit, render, setAO, warm, setLevel, level } = makeStage(canvas);
+const { renderer, scene, camera, fit, render, warm, setLevel, level } = makeStage(canvas);
 renderer.setClearColor(0x000000, 0);
 goal = 40;
 const villa = buildVilla();
@@ -177,7 +177,6 @@ function filmFrame(now, dt) {
 // how much of the drawing is left (sk), and whether the first floor (fl) and roof (rf) are in place
 function houseState(sk, fl, rf) {
   villa.setSketch(sk);
-  setAO(1 - sk);
   const G = villa.groups;
   G.first.visible = fl > .01; G.first.position.y = (1 - fl) * 9;
   G.roof.visible = rf > .01; G.roof.position.y = (1 - rf) * 14;

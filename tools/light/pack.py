@@ -1,7 +1,10 @@
 # out.npz -> gi.webp (light on surfaces, sqrt-encoded) + gi.bin (uv per vertex, light in the air)
 import bpy, sys, json, numpy as np, os
 D,OUT=sys.argv[sys.argv.index('--')+1:][:2]
-Z=np.load(D+'/out.npz'); L=Z['lm_sky']*float(os.environ.get('SKY','1'))+Z['lm_sun']; S=L.shape[0]
+Z={}
+for n in('','probe','lm','site'):
+    if os.path.exists(D+f'/out{n}.npz'): Z.update(np.load(D+f'/out{n}.npz'))
+S=Z['lm_sky'].shape[0]
 MAX=1.0
 def enc(x): return np.sqrt(np.clip(x/MAX,0,1))
 # Intel Open Image Denoise (ships with Blender), lightmap mode
@@ -19,16 +22,27 @@ def oidn(x):
     m=ctypes.c_char_p(); 
     if l.oidnGetDeviceError(d,ctypes.byref(m)): print('## oidn',m.value)
     return y
-m=L.sum(2)>0; raw=L; L=L.copy(); f=m.copy()
-for _ in range(6):   # empty texels (gaps, dark corners) take their neighbours' light, so nothing dark bleeds in
-    a=np.zeros_like(L); c=np.zeros(f.shape,np.float32)
-    for sy in(-1,0,1):
-        for sx in(-1,0,1): g=np.roll(f,(sy,sx),(0,1)); c+=g; a+=np.roll(L,(sy,sx),(0,1))*g[:,:,None]
-    n_=(~f)&(c>0); L[n_]=a[n_]/c[n_][:,None]; f|=n_
-L=oidn(L)
-print('## denoised, mean',raw[m].mean(),L[m].mean())
-im=bpy.data.images.new('g',S,S,alpha=False); im.colorspace_settings.name='Non-Color'
-px=np.ones((S,S,4),np.float32); px[:,:,:3]=enc(L); im.pixels.foreach_set(px.ravel()); im.update()
+def clean(L):
+    s=L.sum(2); m=(s>0)&(sum(np.roll(s,(a,b),(0,1)) for a in(-1,0,1) for b in(-1,0,1))/9>.015); # what is buried inside another piece counts as empty
+    L=np.minimum(L,4.); raw=L; L=L.copy(); f=m.copy()
+    for _ in range(12):   # empty texels (gaps, dark corners) take their neighbours' light, so nothing dark bleeds in
+        a=np.zeros_like(L); c=np.zeros(f.shape,np.float32)
+        for sy in(-1,0,1):
+            for sx in(-1,0,1): g=np.roll(f,(sy,sx),(0,1)); c+=g; a+=np.roll(L,(sy,sx),(0,1))*g[:,:,None]
+        n_=(~f)&(c>0); L[n_]=a[n_]/c[n_][:,None]; f|=n_
+    L=oidn(L)
+    print('## denoised, mean',raw[m].mean(),L[m].mean())
+    # last grain in dim corners: average neighbours of similar brightness, so real shadow edges stay
+    for _ in range(3):
+        y=L.sum(2)+1e-4; a=np.zeros_like(L); c=np.zeros(y.shape,np.float32)
+        for sy in range(-2,3):
+            for sx in range(-2,3):
+                q=np.roll(y,(sy,sx),(0,1)); w=np.exp(-(sx*sx+sy*sy)/5-(np.log(q/y)/.3)**2).astype(np.float32); c+=w; a+=np.roll(L,(sy,sx),(0,1))*w[:,:,None]
+        L=a/c[:,:,None]
+    return L
+L=np.concatenate([clean(Z[k+'_sky']+Z[k+'_sun']) for k in('lm','site')])
+im=bpy.data.images.new('g',S,2*S,alpha=False); im.colorspace_settings.name='Non-Color'
+px=np.ones((2*S,S,4),np.float32); px[:,:,:3]=enc(L); im.pixels.foreach_set(px.ravel()); im.update()
 sc=bpy.context.scene; sc.view_settings.view_transform='Raw'; sc.render.image_settings.file_format='WEBP'; sc.render.image_settings.quality=90; sc.render.image_settings.color_mode='RGB'
 im.save_render(OUT+'/gi.webp',scene=sc)
 dx,dy,dz=[int(v) for v in Z['DIM']]; n=dx*dy*dz

@@ -127,9 +127,7 @@ export function landscape({ put, box, flat, worldUV, colliders, THREE, R4, stage
     const x0 = 30.1, x1 = 32.1, y = -DROP + .02;
     B('walnut', x0, y + .22, z - .34, x1, y + .3, z + .34);
     for (const lx of [x0 + .05, x1 - .1]) for (const lz of [z - .31, z + .26]) B('walnut', lx, y, lz, lx + .05, y + .22, lz + .05);
-    B('linen', x0 + .03, y + .3, z - .31, x1 - .6, y + .37, z + .31);
     rbox('walnut', .74, .05, .68, .85, x1 - .38, y + .6, z);
-    rbox('linen', .7, .06, .62, .85, x1 - .42, y + .64, z);
     colliders.push({ x0, x1, z0: z - .34, z1: z + .34, y0: y, y1: y + .5 });
   };
   const umbrella = (x, z, y) => {
@@ -223,6 +221,23 @@ export function landscape({ put, box, flat, worldUV, colliders, THREE, R4, stage
   }
   garden.bougainvillea(.45, 2.85, 11.02, 1, 3.3);
   garden.done();
+
+  // ---------------- fallen leaves: under the trees and gathered along walls and planters ----------------
+  {
+    let s = 11; const rnd = () => { s = (s * 16807) % 2147483647; return s / 2147483647; };
+    const leafAt = (x, y, z, k) => {
+      const l = .022 + rnd() * .02, w = l * (.28 + rnd() * .25), a = rnd() * 6.283, c = Math.cos(a), n = Math.sin(a), up = rnd() * .012;
+      const P = [[-l, 0, .001], [0, -w, .003 + up * .4], [l, 0, .001 + up], [0, w, .003 + up]].map(([u, v, h]) => [x + u * c - v * n, y + h, z + u * n + v * c]);
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([...P[0], ...P[2], ...P[1], ...P[0], ...P[3], ...P[2]], 3)); g.computeVertexNormals();
+      put(S, ['leafDry', 'leafOl', 'leafDry', 'leafRed'][k & 3], worldUV(g));
+    };
+    // [x range, z range, height, how many, pulled towards the low x / z side]
+    for (const [x0, x1, z0, z1, y, n] of [
+      [TOP - 1.9, TOP - 1.02, -12, 3.2, .006, 170], [TOP - 1.9, TOP - 1.02, 7.8, 13.9, .006, 90],   // along the planters
+      [12.6, 18, -12, 14, .006, 110], [10.9, 11.9, 2.6, 8.4, .006, 40], [2.7, 6.1, 13, 34, .006, 130], // terrace, garden steps, drive
+      [DECK.x0 + .1, 23.5, -3.9, 13.9, .023, 60], [29.5, 32.5, -3.9, 13.9, .023, 70], [1.2, 3.4, 11.1, 12.9, .006, 45]]) // deck, under the bougainvillea
+      for (let i = 0; i < n; i++) { const q = rnd(); leafAt(x1 - (x1 - x0) * Math.pow(q, 1.5), y, z0 + (z1 - z0) * rnd(), i); }
+  }
 
   // ---------------- boundary wall and gate ----------------
   const seg = (x0, z0, x1, z1) => {

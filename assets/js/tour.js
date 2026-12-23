@@ -6,7 +6,7 @@ import { heightAt } from './site.js?v=16';
 
 const $ = id => document.getElementById(id);
 const canvas = $('view');
-const { renderer, scene, camera, fit, render, setAO, warm, setLevel: setQuality, level } = makeStage(canvas);
+const { renderer, scene, camera, fit, render, warm, setLevel: setQuality, level } = makeStage(canvas);
 renderer.setClearColor(0x000000, 0);
 camera.rotation.order = 'YXZ';
 const villa = buildVilla();
