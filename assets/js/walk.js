@@ -1,7 +1,9 @@
 // Scroll-driven walk: the plan drawing becomes the house, then the camera walks in.
 import * as THREE from 'three';
-import { filmAt, LENGTH } from './film.js?v=14';
-import { buildVilla, makeStage, ROOMS, FX } from './villa.js?v=14';
+import { filmAt, LENGTH } from './film.js?v=15';
+import { makeCompare } from './compare.js?v=15';
+import { makePen } from './pen.js?v=15';
+import { buildVilla, makeStage, ROOMS, FX, PAPER } from './villa.js?v=15';
 
 const $ = id => document.getElementById(id);
 
@@ -75,7 +77,7 @@ goal = 40;
 const villa = buildVilla();
 scene.add(villa.root);
 warm();
-if (location.search === '?debug') window.__w = { get film() { return { film, seekFilm, playFilm, openFilm, closeFilm, filmAt, LENGTH }; }, renderer, scene, camera, render, villa, THREE, K, setLevel, level };
+if (location.search === '?debug') window.__w = { get compare() { return compare; }, get film() { return { film, seekFilm, playFilm, openFilm, closeFilm, filmAt, LENGTH }; }, renderer, scene, camera, render, villa, THREE, K, setLevel, level };
 goal = 80;
 
 // plan labels
@@ -182,8 +184,11 @@ function houseState(sk, fl, rf) {
   G.caps.visible = fl < .6;
 }
 
+const compare = makeCompare({ canvas, camera, villa, fit, render, houseState, FX, pen: makePen({ renderer, scene, camera, paper: PAPER }) });
+
 function frame(now) {
   const dt = Math.min(.1, (now - last) / 1000); last = now;
+  if (compare.on) { compare.frame(dt); return requestAnimationFrame(frame); }
   if (film.on) { filmFrame(now, dt); return requestAnimationFrame(frame); }
   const t = target();
   // glide after the scroll, at a calm top speed (faster only to catch up after a big jump)

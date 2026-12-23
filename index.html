@@ -14,7 +14,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..800&family=IBM+Plex+Mono:wght@400;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="assets/css/site.css?v=14">
+<link rel="stylesheet" href="assets/css/site.css?v=15">
 <script type="importmap">
 { "imports": {
   "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
@@ -32,7 +32,7 @@
 
 <header class="top">
   <a class="logo" href="#walk">Villa Ajdini</a>
-  <nav class="go" aria-label="Kryesore"><button class="pill" data-film>Luaj filmin</button><a class="pill solid" href="tour.html">Shëtit vetë</a></nav>
+  <nav class="go" aria-label="Kryesore"><button class="pill" data-compare>Vizatim / realitet</button><button class="pill" data-film>Luaj filmin</button><a class="pill solid" href="tour.html">Shëtit vetë</a></nav>
 </header>
 
 <section id="walk" aria-label="Shëtitje nëpër vilë duke lëvizur faqen">
@@ -65,6 +65,15 @@
     <nav class="chap" id="chap" aria-label="Kapitujt"></nav>
     <div class="hint mono" id="hint">Lëviz poshtë për të hyrë</div>
 
+    <div class="cmp" id="cmp" role="dialog" aria-label="Vizatimi dhe realiteti" hidden>
+      <div class="area" id="cArea">
+        <canvas id="cPic" aria-hidden="true"></canvas>
+        <span class="tag a mono" id="cTagA">Vizatim</span><span class="tag b mono" id="cTagB">Realitet</span>
+        <div class="line" id="cLine" role="slider" tabindex="0" aria-label="Kufiri mes vizatimit dhe realitetit" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50"></div>
+      </div>
+      <div class="bar2"><div class="views" id="cViews"></div><button class="pill solid" id="cX">Mbyll</button></div>
+    </div>
+
     <div class="film" id="film" role="dialog" aria-label="Filmi i vilës" hidden>
       <div class="black" id="fBlack"></div>
       <div class="cap" id="fCap"><h3 id="fT"></h3><span class="mono" id="fS"></span></div>
@@ -88,6 +97,7 @@
     <h2>Vizatimet</h2>
     <p>Projekti arkitektonik nga i cili është ndërtuar modeli: planimetritë, mobilimi, çatia, prerja dhe të katër fasadat.</p>
   </header>
+  <p class="try"><button class="pill solid" data-compare>Krahaso vizatimin me shtëpinë</button></p>
   <div class="grid" id="gDraw"></div>
 </section>
 
@@ -131,7 +141,7 @@
   </div>
 </dialog>
 
-<script src="assets/js/gallery.js?v=14"></script>
-<script type="module" src="assets/js/walk.js?v=14"></script>
+<script src="assets/js/gallery.js?v=15"></script>
+<script type="module" src="assets/js/walk.js?v=15"></script>
 </body>
 </html>

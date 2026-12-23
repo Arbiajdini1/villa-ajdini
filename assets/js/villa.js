@@ -9,9 +9,9 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { furnish } from './furniture.js?v=14';
-import { landscape } from './site.js?v=14';
-import { makeCountry } from './country.js?v=14';
+import { furnish } from './furniture.js?v=15';
+import { landscape } from './site.js?v=15';
+import { makeCountry } from './country.js?v=15';
 
 export const LV = {
   g: { floor: 0.44, ceil: 3.44 },
@@ -221,7 +221,7 @@ function painting(i, g, s, r) {
 }
 
 // ---------- materials with a shared "drawing" blend ----------
-const PAPER = ['0.925', '0.910', '0.871']; // #ece8de, already in output (sRGB) space
+export const PAPER = ['0.925', '0.910', '0.871']; // #ece8de, already in output (sRGB) space
 // shared by the water ripples and pool caustics (seconds; only advances on frames that are drawn anyway)
 const TIME = { value: 0 };
 // direction towards the sun, for the warm glow in the sky dome (set in makeStage once the HDR is read)
