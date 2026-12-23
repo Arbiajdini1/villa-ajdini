@@ -1,8 +1,8 @@
 // Free walkthrough: first-person walking with collisions, or orbit with floor cutaways.
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { buildVilla, makeStage, ROOMS, LV, roomAt } from './villa.js?v=16';
-import { heightAt } from './site.js?v=16';
+import { buildVilla, makeStage, ROOMS, LV, roomAt } from './villa.js?v=17';
+import { heightAt } from './site.js?v=17';
 
 const $ = id => document.getElementById(id);
 const canvas = $('view');

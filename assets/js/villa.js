@@ -5,9 +5,9 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { furnish } from './furniture.js?v=16';
-import { landscape } from './site.js?v=16';
-import { makeCountry } from './country.js?v=16';
+import { furnish } from './furniture.js?v=17';
+import { landscape } from './site.js?v=17';
+import { makeCountry } from './country.js?v=17';
 
 export const LV = {
   g: { floor: 0.44, ceil: 3.44 },
@@ -868,12 +868,12 @@ export function buildVilla() {
   }
 
   // the calculated light: hand every mesh its place in the picture
-  fetch('assets/light/gi.bin?v=16').then(q => q.ok ? q.arrayBuffer() : Promise.reject(q.status)).then(async buf => {
+  fetch('assets/light/gi.bin?v=17').then(q => q.ok ? q.arrayBuffer() : Promise.reject(q.status)).then(async buf => {
     const n = new Uint32Array(buf, 0, 1)[0], h = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, n)));
     const [dx, dy, dz] = h.dim, size = dx * dy * dz * 24;
     const pr = new THREE.Data3DTexture(new Uint8Array(buf, 4 + n, size), dx, dy, dz * 6);
     pr.minFilter = pr.magFilter = THREE.LinearFilter; pr.needsUpdate = true;
-    const lm = await TL.loadAsync('assets/light/gi.webp?v=16'); lm.generateMipmaps = false; lm.minFilter = THREE.LinearFilter;
+    const lm = await TL.loadAsync('assets/light/gi.webp?v=17'); lm.generateMipmaps = false; lm.minFilter = THREE.LinearFilter;
     let o = 4 + n + size;
     const byName = {}; for (const g of Object.values(groups)) for (const m of g.children) if (m.isMesh && m.name) byName[m.name] = m;
     for (const [name, count] of h.m) {

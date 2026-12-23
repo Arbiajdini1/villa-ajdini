@@ -3,7 +3,7 @@
 // a few hamlets. Built to be cheap: one terrain mesh whose fields are painted by its shader,
 // instanced trees and houses, no shadows. Same axes as villa.js: +x south, +z west.
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { heightAt } from './site.js?v=16';
+import { heightAt } from './site.js?v=17';
 
 export const SEA = -48;
 // the plot's own ground meshes cover this box (site.js); the terrain stays just under them here
@@ -109,7 +109,7 @@ export function makeCountry({ THREE, M }) {
     g.setIndex(idx); g.computeVertexNormals();
     // the lawn's own photo texture near the plot, painted fields further out
     const G = M.grass;
-    const mat = new THREE.MeshStandardMaterial({ map: G.map, normalMap: G.normalMap, roughnessMap: G.roughnessMap, normalScale: G.normalScale, color: G.color, roughness: 1 });
+    const mat = new THREE.MeshStandardMaterial({ map: G.map, normalMap: G.normalMap, roughnessMap: G.roughnessMap, aoMap: G.aoMap, normalScale: G.normalScale, color: G.color, roughness: 1 });
     const base = sketch(mat).onBeforeCompile;
     mat.onBeforeCompile = s => {
       base(s);

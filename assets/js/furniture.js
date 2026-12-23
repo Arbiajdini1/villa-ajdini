@@ -166,7 +166,7 @@ export function furnish({ put, box, worldUV, colliders, LV, THREE }) {
   const sofa = (r, face) => {
     const f = frame(...r, face), { W, D } = f;
     f.b('walnut', .06, .06, W - .06, D - .06, 0, .09);                 // recessed plinth
-    f.rb('fabric', 0, 0, W, .22, .09, .8, .06);                          // back frame
+    f.rb('fabric', .012, .012, W - .012, .22, .1, .8, .06);              // back frame (a little inside the arms)
     f.rb('fabric', 0, 0, .18, D, .09, .63, .07); f.rb('fabric', W - .18, 0, W, D, .09, .63, .07); // arms
     const n = Math.max(2, Math.round((W - .36) / .7));
     for (let i = 0; i < n; i++) {
@@ -417,6 +417,24 @@ export function furnish({ put, box, worldUV, colliders, LV, THREE }) {
   rug(3.95, 8.2, 4.85, 9.9, 'rug2');
   plant(4.78, 4.55, 1.3);
   model('tallVase', 4.93, 6.6, '-x', { h: .62 });
+  // a slim console by the front door: mirror, lamp, a bowl for the keys, the post
+  RB('oak', 4.8, .78, 8.68, 5.09, .82, 9.72, .008, 2);
+  for (const z of [8.72, 9.64]) for (const x of [4.83, 5.04]) RB('oak', x, 0, z, x + .035, .78, z + .035, .005, 1);
+  RB('oak', 4.82, .2, 8.7, 5.08, .222, 9.7, .006, 1);
+  col(4.8, 8.68, 5.09, 9.72, .82);
+  { const ring = (mat, r0, r1, x0, x1) => { const g = new THREE.CylinderGeometry(r1, r0, x1 - x0, 48); g.rotateZ(Math.PI / 2); g.translate((x0 + x1) / 2, F[L] + 1.52, 9.2); put(G[L], m(mat), worldUV(g)); };
+    ring('oak', .37, .37, 5.062, 5.092); ring('mirror', .335, .335, 5.056, 5.062); }
+  cyl('brass', 4.95, 8.88, .07, .065, .82, .838, 28); cyl('brass', 4.95, 8.88, .008, .008, .838, 1.12, 8); cyl('shade', 4.95, 8.88, .125, .085, 1.08, 1.26, 32);
+  bowl('ceramic', 4.95, .82, 9.22, .1, .06);
+  book('cabK', 4.94, .82, 9.52, .17, .24, .028, .1); book('linen', 4.94, .848, 9.52, .15, .21, .02, -.15);
+  turn('basket', 4.95, .222, 9.42, [[0, 0], [.1, 0], [.125, .1], [.12, .24], [.108, .24], [.112, .1], [.09, .015], [0, .015]]);
+  SOFT('throw', 4.87, .32, 9.34, 5.03, .5, 9.5, { r: .06, crown: .02, crease: .014, cell: .03, turn: .3 });
+  RB('walnut', 4.85, .222, 8.86, 4.95, .3, 9.1, .03, 3); RB('walnut', 4.97, .222, 8.88, 5.06, .3, 9.12, .03, 3);   // a pair of shoes
+  // coat hooks between the doors, a straw hat and a linen shirt left on them
+  RB('oak', 3.692, 1.68, 5.42, 3.712, 1.76, 6.02, .006, 1);
+  for (const z of [5.5, 5.64, 5.8, 5.94]) RB('brass', 3.712, 1.69, z - .008, 3.755, 1.706, z + .008, .005, 1);
+  { const g = new THREE.LatheGeometry([[0, .115], [.07, .11], [.09, .08], [.1, .02], [.19, 0], [.195, .006], [.1, .028], [0, .1]].map(q => new THREE.Vector2(...q)), 32); g.rotateZ(-Math.PI / 2 + .12); g.translate(3.725, F[L] + 1.62, 5.52); put(G[L], 'basket', worldUV(g)); }
+  SOFT('linen', 3.715, .98, 5.76, 3.765, 1.7, 6.0, { r: .022, crown: .012, crease: .02, cell: .035 });
 
   // flat ceiling lamps where little daylight comes in (their light is part of the calculated light)
   const ceilingLamp = (x, z, c) => {
@@ -469,8 +487,17 @@ export function furnish({ put, box, worldUV, colliders, LV, THREE }) {
   chair(8.5, 8.14, '-z'); chair(9.85, 8.14, '-z');
   rug(6.75, 8.35, 9.1, 9.75);
 
-  // landing
+  // landing: a runner, a bench to sit on by the window, pictures
   plant(4.8, 2.72, .75);
+  rug(3.98, 3.1, 4.8, 7.0, 'rug2');
+  table([4.62, 8.72, 5.08, 10.1], .42);
+  SOFT('fabric2', 4.63, .42, 8.74, 5.07, .5, 10.08, { r: .035, crown: .008, crease: .004, cell: .06 });
+  SOFT('throw', 4.9, .5, 8.8, 5.07, .9, 9.22, { r: .07, crown: .02, crease: .006, pinch: .07, cell: .04 }); SOFT('rug2', 4.86, .5, 9.18, 5.04, .86, 9.56, { r: .07, crown: .02, crease: .006, pinch: .07, cell: .04, turn: .12 });
+  SOFT('duvet', 4.6, .43, 9.72, 5.075, .53, 10.0, { r: .03, crown: .006, crease: .01, cell: .04 });
+  book('cabK', 4.76, .5, 9.42, .15, .21, .026, .4);
+  art(1, '-x', 5.088, 9.41, 1.0, .7, 1.25);
+  art(0, '+z', 3.0, 7.333, .95, .7, 1.25);
+  art(3, '+x', 3.693, 5.58, .72, .55, 1.4);
 
   // a painting above each bed
   art(1, '+x', .251, 1.65, 1.3, .7, 1.4);

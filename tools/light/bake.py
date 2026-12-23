@@ -148,7 +148,7 @@ for x,z in((2.7,2.0),(7.95,1.9),(7.95,5.45),(7.95,9.2)): lamp(x,6.41,z,8,'AREA',
 # bedside and desk lamps: light above and below the shade
 for f,L_ in((.443,((.46,.45),(.46,2.665))),(3.693,((.46,.55),(.46,2.75),(6.84,.5),(9.05,.5),(6.94,4.14),(9.13,4.14),(6.81,10.52),(9.0,10.52)))):
     for x,z in L_: lamp(x,f+1.0,z,1.6,'POINT',.05); lamp(x,f+.7,z,1.1,'POINT',.05)
-for f,x,z in((.443,4.8,.78),(3.693,4.88,.5),(3.693,8.0,3.55),(3.693,8.0,7.05),(3.693,8.0,7.57)): lamp(x,f+.99,z,1.0,'POINT',.05); lamp(x,f+.76+.22,z,1.4,'POINT',.05)
+for f,x,z in((.443,4.8,.78),(3.693,4.88,.5),(3.693,8.0,3.55),(3.693,8.0,7.05),(3.693,8.0,7.57),(.503,4.95,8.88)): lamp(x,f+.99,z,1.0,'POINT',.05); lamp(x,f+.76+.22,z,1.4,'POINT',.05)
 for x,z,y in((7.25,5.72,2.5),(8.05,5.72,2.5),(7.55,8.65,2.4),(8.55,8.65,2.4)): lamp(x,y,z,7,'POINT',.06)
 img=bpy.data.images.load(HDR); a=np.empty(img.size[0]*img.size[1]*4,np.float32); img.pixels.foreach_get(a); a=a.reshape(-1,4)
 lum=a[:,:3].mean(1); log('hdr percentiles',[round(float(np.percentile(lum,p)),3) for p in(5,50,90,99,99.9,100)])
